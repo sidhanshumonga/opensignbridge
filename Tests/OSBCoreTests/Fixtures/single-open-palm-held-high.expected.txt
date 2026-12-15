@@ -1,0 +1,2 @@
+[ 0.20] segment started
+[ 3.00] rejected (closest RAISE)

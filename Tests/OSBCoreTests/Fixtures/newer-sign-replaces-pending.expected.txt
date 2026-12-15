@@ -1,0 +1,7 @@
+[ 0.20] segment started
+[ 1.87] recognized RAISE
+[ 1.87] pending RAISE "Scroll up."
+[ 2.63] segment started
+[ 4.30] recognized SWIPE
+[ 4.30] pending SWIPE "Next."
+[ 4.87] send "Next."

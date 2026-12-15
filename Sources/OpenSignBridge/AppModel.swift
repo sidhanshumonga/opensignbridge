@@ -41,10 +41,11 @@ final class AppModel: ObservableObject {
     @Published var vocabulary: Vocabulary {
         didSet {
             guard vocabulary != oldValue else { return }
-            try? vocabularyStore.save(vocabulary)
+            if replay == nil { try? vocabularyStore.save(vocabulary) }
             rebuildRecognizer()
         }
     }
+    @Published private(set) var isCapturingSession = false
     @Published private(set) var targets: [TargetConfig]
 
     // Settings (persisted)
@@ -67,37 +68,66 @@ final class AppModel: ObservableObject {
     private var hud: HUDController?
     private var lastFramePublish: TimeInterval = 0
 
+    // Debug-session capture (menu › Capture debug session)
+    private var captureFrames: [HandFrame] = []
+    private var captureInputs: [TimedInput] = []
+    private static let captureLimit = 30 * 60 * 5 // ~5 minutes at 30 fps
+
+    // Headless replay (`--replay <session.json> --events-out <file>`), used by the app-level E2E test.
+    struct ReplayLaunch {
+        let session: ReplaySession
+        let eventsOut: URL
+    }
+    private let replay: ReplayLaunch?
+    private var replayLog: [String] = []
+
     var target: TargetConfig { targets.first { $0.id == targetID } ?? .dryRunTarget }
     var recognizerReadyLabels: [String] { (engine.recognizer as? TemplateRecognizer)?.readyLabels ?? [] }
 
     init() {
-        let vocab = (try? vocabularyStore.load()) ?? .starter
-        vocabulary = vocab
-
-        // Seed targets.json with the presets the first time, then respect the user's edits.
-        var loaded = (try? targetStore.load()) ?? []
-        for preset in TargetConfig.presets where !loaded.contains(where: { $0.id == preset.id }) {
-            loaded.append(preset)
-        }
-        targets = loaded
-        try? targetStore.save(loaded)
-
+        replay = Self.parseReplayLaunch()
         let d = UserDefaults.standard
-        let savedMode = SegmentationMode(rawValue: d.string(forKey: "mode") ?? "") ?? .presence
-        let savedZone = d.object(forKey: "zoneMinY") as? Double ?? 0.2
-        targetID = d.string(forKey: "targetID") ?? TargetConfig.dryRunTarget.id
-        mode = savedMode
-        autoSend = d.bool(forKey: "autoSend")
-        autoSendDelay = max(SendPolicy.minimumAutoDelay, d.object(forKey: "autoSendDelay") as? Double ?? 3)
-        zoneMinY = savedZone
 
-        engine = BridgeEngine(mode: savedMode, zone: SigningZone(minY: savedZone))
-        applyPolicy()
+        if let replay {
+            // Isolated: the session's vocabulary and settings, dry-run only, nothing persisted.
+            let s = replay.session.settings
+            vocabulary = replay.session.vocabulary
+            targets = [.dryRunTarget]
+            targetID = TargetConfig.dryRunTarget.id
+            mode = s.mode
+            if case .autoSend(let delay) = s.policy { autoSend = true; autoSendDelay = delay } else { autoSend = false; autoSendDelay = 3 }
+            zoneMinY = s.zone.minY
+            engine = BridgeEngine(mode: s.mode, policy: s.policy, zone: s.zone)
+        } else {
+            vocabulary = (try? vocabularyStore.load()) ?? .starter
+
+            // Seed targets.json with the presets the first time, then respect the user's edits.
+            var loaded = (try? targetStore.load()) ?? []
+            for preset in TargetConfig.presets where !loaded.contains(where: { $0.id == preset.id }) {
+                loaded.append(preset)
+            }
+            targets = loaded
+            try? targetStore.save(loaded)
+
+            let savedMode = SegmentationMode(rawValue: d.string(forKey: "mode") ?? "") ?? .presence
+            let savedZone = d.object(forKey: "zoneMinY") as? Double ?? 0.2
+            targetID = d.string(forKey: "targetID") ?? TargetConfig.dryRunTarget.id
+            mode = savedMode
+            autoSend = d.bool(forKey: "autoSend")
+            autoSendDelay = max(SendPolicy.minimumAutoDelay, d.object(forKey: "autoSendDelay") as? Double ?? 3)
+            zoneMinY = savedZone
+            engine = BridgeEngine(mode: savedMode, zone: SigningZone(minY: savedZone))
+            applyPolicy()
+        }
         rebuildRecognizer()
 
         camera.onFrame = { [weak self] frame in self?.handle(frame) }
-        registerHotKeys()
         hud = HUDController(model: self)
+        if let replay {
+            Task { @MainActor in self.runReplay(replay) }
+        } else {
+            registerHotKeys()
+        }
     }
 
     // MARK: - Activation
@@ -155,6 +185,10 @@ final class AppModel: ObservableObject {
             lastFrame = frame
             lastFramePublish = frame.time
         }
+        if isCapturingSession {
+            captureFrames.append(frame)
+            if captureFrames.count >= Self.captureLimit { toggleSessionCapture() }
+        }
         apply(engine.process(frame))
         updatePhase()
     }
@@ -166,6 +200,7 @@ final class AppModel: ObservableObject {
 
     private func apply(_ events: [EngineEvent]) {
         for event in events {
+            if replay != nil, let line = EventSummary.describe(event) { replayLog.append("event: " + line) }
             switch event {
             case .segmentStarted, .segmentDiscarded:
                 break
@@ -233,12 +268,13 @@ final class AppModel: ObservableObject {
 
     // MARK: - User actions
 
-    func confirm() { apply(engine.confirm()) }
-    func cancel() { apply(engine.cancel()) }
-    func emergencyStop() { apply(engine.emergencyStop()) }
+    func confirm() { captureInput(.confirm); apply(engine.confirm()) }
+    func cancel() { captureInput(.cancel); apply(engine.cancel()) }
+    func emergencyStop() { captureInput(.stop); apply(engine.emergencyStop()) }
 
     func pushToSign() {
         guard isActive else { return }
+        captureInput(.pushToSign)
         if mode != .explicit {
             post("Push-to-sign is off. Switch Segmentation to “Push-to-sign” to use ⌃⌥Space.", .info)
             return
@@ -252,6 +288,7 @@ final class AppModel: ObservableObject {
             post("Turn OSB on first: recording uses the camera.", .warning)
             return
         }
+        captureInput(.record(label: label))
         engine.startRecording(label: label)
         recordingLabel = label
         updatePhase()
@@ -313,7 +350,109 @@ final class AppModel: ObservableObject {
         center.register(HotKeyCenter.pushToSign) { [weak self] in self?.pushToSign() }
     }
 
+    // MARK: - Debug session capture
+
+    /// Start/stop recording a replayable session (landmarks + inputs, no video) for bug reports.
+    func toggleSessionCapture() {
+        if isCapturingSession {
+            isCapturingSession = false
+            let session = ReplaySession(
+                name: "capture-" + ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-"),
+                notes: "Captured from the app. Contains hand-joint coordinates and your recorded vocabulary; no video.",
+                settings: ReplaySettings(mode: mode, policy: engine.gate.policy, zone: engine.zone),
+                vocabulary: vocabulary,
+                frames: captureFrames,
+                inputs: captureInputs,
+                tailSeconds: 1
+            ).normalized()
+            captureFrames = []
+            captureInputs = []
+            let url = OSBPaths.sessions.appendingPathComponent(session.name + ".json")
+            do {
+                try session.save(to: url)
+                post("Saved debug session (\(session.frames.count) frames) to \(url.lastPathComponent).", .success)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                post("Couldn't save the session: \(error.localizedDescription)", .error)
+            }
+        } else {
+            guard isActive else {
+                post("Turn OSB on first: a session records what the camera sees.", .warning)
+                return
+            }
+            captureFrames = []
+            captureInputs = []
+            isCapturingSession = true
+            post("Capturing a debug session. Choose Stop capture when done.", .info)
+        }
+    }
+
+    private func captureInput(_ input: ReplayInput) {
+        guard isCapturingSession else { return }
+        captureInputs.append(TimedInput(time: ProcessInfo.processInfo.systemUptime, input: input))
+    }
+
+    // MARK: - Headless replay (E2E)
+
+    private static func parseReplayLaunch() -> ReplayLaunch? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--replay"), i + 1 < args.count else { return nil }
+        let outPath = args.firstIndex(of: "--events-out").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+            ?? "/dev/stdout"
+        do {
+            let session = try ReplaySession.load(from: URL(fileURLWithPath: args[i + 1])).normalized()
+            return ReplayLaunch(session: session, eventsOut: URL(fileURLWithPath: outPath))
+        } catch {
+            FileHandle.standardError.write(Data("osb: couldn't load replay session: \(error)\n".utf8))
+            exit(2)
+        }
+    }
+
+    /// Feeds the session through the real app model in real time: same timers, same delivery path
+    /// (dry-run target), same HUD. Writes the event + note log, then quits.
+    private func runReplay(_ r: ReplayLaunch) {
+        isActive = true
+        ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        hud?.show()
+        updatePhase()
+
+        let base = ProcessInfo.processInfo.systemUptime + 0.3
+        let now = DispatchTime.now() + 0.3
+        for original in r.session.frames {
+            let offset = original.time
+            var shifted = original
+            shifted.time = base + offset
+            let frame = shifted
+            DispatchQueue.main.asyncAfter(deadline: now + offset) { [weak self] in self?.handle(frame) }
+        }
+        for input in r.session.inputs {
+            DispatchQueue.main.asyncAfter(deadline: now + input.time) { [weak self] in
+                guard let self else { return }
+                switch input.input {
+                case .confirm: self.confirm()
+                case .cancel: self.cancel()
+                case .stop: self.emergencyStop()
+                case .pushToSign: self.pushToSign()
+                case .record(let label): self.record(label: label)
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: now + r.session.endTime + 0.8) { [weak self] in
+            guard let self else { return }
+            let text = self.replayLog.joined(separator: "\n") + "\n"
+            do {
+                try text.write(to: r.eventsOut, atomically: true, encoding: .utf8)
+            } catch {
+                FileHandle.standardOutput.write(Data(text.utf8))
+            }
+            exit(0)
+        }
+    }
+
     func post(_ text: String, _ kind: Note.Kind) {
+        if replay != nil { replayLog.append("note: " + text) }
         let n = Note(text: text, kind: kind)
         note = n
         log.insert(n, at: 0)

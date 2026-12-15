@@ -1,0 +1,3 @@
+[ 0.20] segment started
+[ 1.87] recognized SWIPE
+[ 1.87] pending SWIPE "Next."

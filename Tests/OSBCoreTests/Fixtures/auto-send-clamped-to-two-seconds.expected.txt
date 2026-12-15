@@ -1,0 +1,4 @@
+[ 0.20] segment started
+[ 1.87] recognized CIRCLE
+[ 1.87] pending CIRCLE "Refresh." [auto]
+[ 3.90] send "Refresh."

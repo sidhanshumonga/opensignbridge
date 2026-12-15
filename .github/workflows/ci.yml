@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  test:
+    # Needs the macOS 26 SDK. Bump the runner label if GitHub renames it.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version && xcodebuild -version
+      - name: Unit + regression tests
+        run: swift test
+      - name: Build app
+        run: scripts/build-app.sh
+      - name: App end-to-end
+        run: SKIP_BUILD=1 scripts/e2e-app.sh

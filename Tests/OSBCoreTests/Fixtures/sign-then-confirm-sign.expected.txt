@@ -1,0 +1,6 @@
+[ 0.20] segment started
+[ 1.87] recognized RAISE
+[ 1.87] pending RAISE "Scroll up."
+[ 2.63] segment started
+[ 4.23] recognized CONFIRM
+[ 4.23] send "Scroll up."

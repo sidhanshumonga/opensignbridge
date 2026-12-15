@@ -52,6 +52,12 @@ struct MenuView: View {
                 Label("Vocabulary & recording…", systemImage: "hand.wave")
             }
 
+            Button { model.toggleSessionCapture() } label: {
+                Label(model.isCapturingSession ? "Stop capture and save" : "Capture debug session",
+                      systemImage: model.isCapturingSession ? "stop.circle.fill" : "record.circle")
+            }
+            .help("Saves hand landmarks + your inputs (no video) so a bug can be replayed with osb-replay.")
+
             Divider()
 
             VStack(alignment: .leading, spacing: 3) {

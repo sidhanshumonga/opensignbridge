@@ -1,0 +1,6 @@
+[ 0.20] segment started
+[ 1.87] recognized RAISE
+[ 1.87] pending RAISE "Scroll up." [auto]
+[ 2.23] segment started
+[ 2.63] cancelled "Scroll up."
+[ 2.63] emergency stop

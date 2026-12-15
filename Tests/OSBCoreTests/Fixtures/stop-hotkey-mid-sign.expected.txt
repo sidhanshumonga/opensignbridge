@@ -1,0 +1,2 @@
+[ 0.20] segment started
+[ 1.00] emergency stop

@@ -1,0 +1,32 @@
+name: Signer feedback
+description: You sign and tried OSB. Tell us what works and what doesn't.
+labels: [signer-feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. This is the most valuable feedback the project gets. Answer as much or as little as you like. Video links and feedback through an interpreter are welcome.
+  - type: input
+    id: language
+    attributes:
+      label: Which sign language(s) do you use?
+      placeholder: ASL, BSL, ISL, LSF, Auslan…
+  - type: textarea
+    id: segmentation
+    attributes:
+      label: Starting and ending signs
+      description: Did "hands in zone" catch your signs correctly? Did push-to-sign work better?
+  - type: textarea
+    id: stop
+    attributes:
+      label: The stop gesture
+      description: Both open hands raised high, held still. Did it ever fire by accident, or fail when you meant it?
+  - type: textarea
+    id: commands
+    attributes:
+      label: Which commands would you actually use?
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: Anything that felt wrong, slow, patronizing or inaccessible.

@@ -1,0 +1,2 @@
+[ 0.20] segment started
+[ 1.87] captured RAISE (ok)

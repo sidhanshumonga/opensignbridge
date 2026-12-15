@@ -1,0 +1,3 @@
+[ 0.00] segment started
+[ 0.93] recognized RAISE
+[ 0.93] pending RAISE "Scroll up."

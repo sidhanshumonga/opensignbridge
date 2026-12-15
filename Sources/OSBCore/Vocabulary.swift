@@ -87,10 +87,15 @@ public struct JSONStore<Value: Codable> {
 }
 
 public enum OSBPaths {
+    /// `~/Library/Application Support/OpenSignBridge`, or `$OSB_SUPPORT_DIR` when set (tests, E2E runs).
     public static var supportDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let override = ProcessInfo.processInfo.environment["OSB_SUPPORT_DIR"], !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("OpenSignBridge", isDirectory: true)
     }
+    public static var sessions: URL { supportDirectory.appendingPathComponent("sessions", isDirectory: true) }
     public static var vocabulary: URL { supportDirectory.appendingPathComponent("vocabulary.json") }
     public static var targets: URL { supportDirectory.appendingPathComponent("targets.json") }
 }

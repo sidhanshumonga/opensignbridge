@@ -8,6 +8,7 @@ let package = Package(
     platforms: [.macOS("26.0")],
     products: [
         .executable(name: "OpenSignBridge", targets: ["OpenSignBridge"]),
+        .executable(name: "osb-replay", targets: ["osb-replay"]),
         .library(name: "OSBCore", targets: ["OSBCore"]),
     ],
     targets: [
@@ -15,6 +16,13 @@ let package = Package(
         .target(name: "OSBCore", swiftSettings: lang),
         // Menu-bar app: camera, Vision, HUD, hotkeys, recording UI.
         .executableTarget(name: "OpenSignBridge", dependencies: ["OSBCore"], swiftSettings: lang),
-        .testTarget(name: "OSBCoreTests", dependencies: ["OSBCore"], swiftSettings: lang),
+        // Plays a captured session back through the pipeline; for bug reports and CI.
+        .executableTarget(name: "osb-replay", dependencies: ["OSBCore"], swiftSettings: lang),
+        .testTarget(
+            name: "OSBCoreTests",
+            dependencies: ["OSBCore"],
+            exclude: ["Fixtures"],
+            swiftSettings: lang
+        ),
     ]
 )
