@@ -1,0 +1,183 @@
+import OSBCore
+import SwiftUI
+
+struct VocabularyView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var selection: VocabularyEntry.ID?
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                ForEach(model.vocabulary.entries) { entry in
+                    HStack {
+                        Text(entry.label).font(.system(.body, design: .monospaced))
+                        if entry.isControl {
+                            Text("control").font(.caption2).padding(.horizontal, 4)
+                                .background(.quaternary, in: Capsule())
+                        }
+                        Spacer()
+                        SampleBadge(count: entry.samples.count)
+                    }
+                    .tag(entry.id)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 250)
+            .toolbar {
+                ToolbarItem {
+                    Button { selection = model.addEntry() } label: { Label("Add sign", systemImage: "plus") }
+                }
+            }
+            .safeAreaInset(edge: .bottom) { evaluationPanel }
+        } detail: {
+            if let id = selection, let i = model.vocabulary.entries.firstIndex(where: { $0.id == id }) {
+                EntryDetail(index: i, onDelete: { selection = nil })
+            } else {
+                intro
+            }
+        }
+        .frame(minWidth: 820, minHeight: 540)
+    }
+
+    private var intro: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Teach OSB your signs").font(.title2.bold())
+            Text("""
+            OSB doesn't ship a model of "the" sign for anything. You record your own signs, in your own \
+            language and dialect, 3–5 times each. Matching runs entirely on this Mac.
+
+            1. Turn OSB on from the menu bar.
+            2. Pick a sign on the left (or add one) and set the English it should send.
+            3. Press Record, then sign it once. Repeat until it has 3–5 samples.
+            4. Record CONFIRM and CANCEL too: they send or drop the pending message hands-free.
+            5. Press “Check vocabulary” to find signs that are too alike.
+            """)
+            .fixedSize(horizontal: false, vertical: true)
+            SkeletonView(frame: model.lastFrame, zoneMinY: model.zoneMinY, stopMinY: model.engine.stopDetector.config.minWristY)
+                .frame(maxWidth: 520)
+            Spacer()
+        }
+        .padding(24)
+    }
+
+    private var evaluationPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button("Check vocabulary") { model.evaluate() }
+                .disabled(model.vocabulary.sampleCount < 2)
+            if let e = model.evaluation {
+                if e.total == 0 {
+                    Text("Record at least 2 samples of a sign to check it.").font(.caption)
+                } else {
+                    Text("\(e.correct)/\(e.total) samples matched their own sign (\(Int(e.accuracy * 100))%)")
+                        .font(.caption.bold())
+                    ForEach(e.confusions.sorted { $0.value > $1.value }, id: \.key) { c, n in
+                        Text("\(c.actual) looked like \(c.predicted) ×\(n)").font(.caption).foregroundStyle(.orange)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
+    }
+}
+
+private struct SampleBadge: View {
+    let count: Int
+    var body: some View {
+        Text("\(count)")
+            .font(.caption.monospacedDigit())
+            .padding(.horizontal, 6)
+            .background(count >= 3 ? Color.green.opacity(0.25) : count > 0 ? Color.orange.opacity(0.25) : Color.gray.opacity(0.2),
+                        in: Capsule())
+    }
+}
+
+private struct EntryDetail: View {
+    @EnvironmentObject var model: AppModel
+    let index: Int
+    let onDelete: () -> Void
+
+    private var entry: VocabularyEntry { model.vocabulary.entries[index] }
+    private var isRecordingThis: Bool { model.recordingLabel == entry.label }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Form {
+                    TextField("Label (your gloss)", text: Binding(
+                        get: { entry.label },
+                        set: { model.vocabulary.entries[index].label = $0.uppercased().replacingOccurrences(of: " ", with: "-") }
+                    ))
+                    .disabled(entry.isControl)
+                    if entry.isControl {
+                        Text(entry.label == VocabularyEntry.confirmLabel
+                             ? "Signing this sends the pending message."
+                             : "Signing this drops the pending message.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        TextField("Sends", text: Binding(
+                            get: { entry.prompt },
+                            set: { model.vocabulary.entries[index].prompt = $0 }
+                        ), axis: .vertical)
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    if isRecordingThis {
+                        Button("Cancel recording") { model.cancelRecording() }
+                        ProgressView().controlSize(.small)
+                        Text(model.engine.segmenter.isSigning ? "Capturing…" : "Waiting for you to sign…")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Button { model.record(label: entry.label) } label: {
+                            Label("Record sample", systemImage: "record.circle")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.purple)
+                        .disabled(model.recordingLabel != nil)
+                    }
+                    Spacer()
+                    if !model.isActive {
+                        Text("Turn OSB on in the menu bar to record.").font(.caption).foregroundStyle(.orange)
+                    }
+                }
+
+                SkeletonView(frame: model.lastFrame, zoneMinY: model.zoneMinY,
+                             stopMinY: model.engine.stopDetector.config.minWristY)
+                    .frame(maxWidth: 560)
+
+                Text("Samples (\(entry.samples.count))").font(.headline)
+                if entry.samples.isEmpty {
+                    Text("None yet. 3–5 samples, signed naturally with slight variation, work best.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Array(entry.samples.enumerated()), id: \.element.id) { i, s in
+                    HStack {
+                        Text("#\(i + 1)").monospacedDigit()
+                        Text(s.recordedAt, style: .relative).foregroundStyle(.secondary)
+                        Text("· \(s.frames.count) frames, \(duration(s), specifier: "%.1f") s").foregroundStyle(.secondary)
+                        Spacer()
+                        Button(role: .destructive) {
+                            model.vocabulary.entries[index].samples.removeAll { $0.id == s.id }
+                        } label: { Image(systemName: "trash") }
+                        .buttonStyle(.borderless)
+                    }
+                }
+
+                if !entry.isControl {
+                    Divider()
+                    Button("Delete this sign", role: .destructive) {
+                        onDelete()
+                        model.vocabulary.entries.remove(at: index)
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+
+    private func duration(_ s: SignSample) -> Double {
+        guard let a = s.frames.first?.time, let b = s.frames.last?.time else { return 0 }
+        return b - a
+    }
+}

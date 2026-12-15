@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Hardened runtime needs this to open the camera. Not sandboxed: posting keystrokes into
+	     other apps via Accessibility is incompatible with the App Sandbox, so OSB ships outside
+	     the Mac App Store. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+</dict>
+</plist>
