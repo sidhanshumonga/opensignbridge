@@ -84,7 +84,7 @@ scripts/build-app.sh
 open build/OpenSignBridge.app
 ```
 
-`build-app.sh` makes an ad-hoc-signed app, which macOS treats as a new app on every build, so it asks for Accessibility again after each rebuild. To avoid that, sign with a stable identity:
+`build-app.sh` signs ad-hoc, with the app's identity pinned to its bundle ID so the Camera and Accessibility permissions survive rebuilds. If you granted a permission to a build made before this change and it doesn't take effect, reset it with `tccutil reset Accessibility org.opensignbridge.OpenSignBridge` and grant it again. To sign with a real identity:
 
 ```bash
 SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/build-app.sh
@@ -117,6 +117,18 @@ OSB is distributed outside the Mac App Store on purpose: typing into other apps 
 - **Hands in zone** (default): a sign starts when a hand rises above the signing-zone line and ends after your hands rest for 1 s. A shorter pause mid-sign doesn't split it. Move the line with the slider in the menu.
 - **Push-to-sign**: press ⌃⌥Space, sign, then press ⌃⌥Space again. Pick this if your hands move a lot at your desk.
 
+### Sign languages and sentences
+
+There's no universal sign language, so OSB supports specific ones through **language packs**. The first is **American Sign Language (ASL)**: in the Vocabulary window, choose *Add American Sign Language (ASL) starter signs* to get about 45 common glosses (OPEN, SEARCH, EMAIL, TOMORROW, WHAT…) with their English meanings and a *Look up* link for each.
+
+A pack doesn't include a trained model yet: you still record each sign yourself (3–5 times), ideally as a fluent signer. A pretrained ASL recognizer is the next step on the roadmap.
+
+Set **Each sign → Adds a word** to build sentences:
+
+- Every sign adds a word to the pending message, shown word by word (`OPEN CALCULATOR` → "Open calculator.").
+- **DELETE-LAST** removes the last sign; **CANCEL** drops the sentence; **CONFIRM** sends it.
+- With *Rewrite into natural English* on, Apple's on-device model (Apple Intelligence, macOS 26+) rewrites the glosses into normal English: ASL word order differs from English. Nothing leaves your Mac. The rewrite only changes what's shown, so you always confirm exactly the text that gets sent; if Apple Intelligence is off or unavailable, the word-by-word reading is used.
+
 ### Targets
 
 Targets are defined in `~/Library/Application Support/OpenSignBridge/targets.json`. Edit the file, then choose **Reload targets** in the menu.
@@ -126,7 +138,8 @@ Targets are defined in `~/Library/Application Support/OpenSignBridge/targets.jso
 | Dry run | Shows the message in the HUD only |
 | Focused text field | Inserts at the caret in the front app |
 | Focused text field + Return | Inserts, then presses Return. Works for most chat-style agent inputs |
-| ChatGPT desktop (Skydive) | Bundle `com.openai.chat`, opens with ⌃Space, stops with Esc×2. ⚠️ **Unverified**: these values come from the original design doc. Check them against your install |
+| Skydive (ChatGPT agent) | App `com.openai.sky.dive`. Opens Skydive if it isn't running, shows its composer (Session › Show Composer), mutes the microphone if it's listening, types the text and presses Return. Stop presses Skydive's own Stop button. Checked against ChatGPT 26.1212 |
+| ChatGPT window | App `com.openai.codex`. Types into ChatGPT's main window when it's in front, then presses Return |
 
 A target entry looks like this:
 
@@ -143,7 +156,7 @@ A target entry looks like this:
 }
 ```
 
-Key codes are macOS virtual key codes (53 Esc, 36 Return, 49 Space). If you verify a preset for an app, please [contribute it](CONTRIBUTING.md#adding-a-target-preset).
+Key codes are macOS virtual key codes (53 Esc, 36 Return, 49 Space). For apps opened by double-tapping a modifier, use `"invokeDoubleTap": "command"` (or `option`, `control`, `shift`) instead of `invoke`. If you verify a preset for an app, please [contribute it](CONTRIBUTING.md#adding-a-target-preset).
 
 ## Privacy
 
@@ -161,7 +174,7 @@ OSB has four layers of tests. See [CONTRIBUTING.md](CONTRIBUTING.md#testing) for
 | Unit | Hand shape, segmentation, stop gesture, DTW, recognizer, confirmation gate, engine | `swift test` |
 | Regression | 18 scripted sessions replayed from frozen fixtures and compared with golden transcripts, plus required/forbidden-event checks | `swift test --filter Regression` |
 | App E2E | The packaged `.app` replays fixtures in real time through its real model, timers, HUD and dry-run delivery. Its event stream must match the core engine | `scripts/e2e-app.sh` |
-| Accessibility E2E (opt-in) | Types into a real TextEdit document and checks the clipboard is restored | `OSB_E2E_AX=1 swift test --filter AccessibilityE2E` |
+| Accessibility E2E (opt-in) | The app types into a real TextEdit document using its own permission, and checks the clipboard is restored | `scripts/e2e-accessibility.sh` |
 
 `osb-replay` plays any session file through the pipeline. Use it for bug reports and to check a fix:
 

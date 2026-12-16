@@ -100,7 +100,54 @@ enum Scenarios {
         ])
     }()
 
+    /// The same signs used as words in sentence mode; CIRCLE becomes DELETE-LAST.
+    static let sentenceVocabulary: Vocabulary = {
+        var v = vocabulary
+        v.language = "ase"
+        for i in v.entries.indices {
+            switch v.entries[i].label {
+            case "SWIPE": v.entries[i].prompt = "open"
+            case "RAISE": v.entries[i].prompt = "calculator"
+            case "CIRCLE": v.entries[i].label = VocabularyEntry.deleteLastLabel; v.entries[i].prompt = ""
+            default: break
+            }
+        }
+        return v
+    }()
+
     static let all: [Scenario] = [
+        Scenario(
+            name: "sentence-two-signs-then-confirm",
+            notes: "Sentence mode: two signs build one message; CONFIRM sends the whole sentence.",
+            settings: ReplaySettings(compose: .sentence), vocabulary: sentenceVocabulary,
+            build: { t in
+                t.sign(path: Paths.swipe); t.rest(1.5)
+                t.sign(path: Paths.raise); t.rest(1.5)
+                t.sign(0.8, path: Paths.drop); t.rest(1.5)
+            },
+            mustContainInOrder: [
+                "pending SWIPE \"Open.\"", "pending SWIPE RAISE \"Open calculator.\"",
+                "recognized CONFIRM", "send \"Open calculator.\"",
+            ],
+            mustNotContain: ["send \"Open.\"", "emergency stop"]
+        ),
+        Scenario(
+            name: "sentence-delete-last",
+            notes: "Sentence mode: DELETE-LAST removes a wrong sign; the corrected sentence is sent.",
+            settings: ReplaySettings(compose: .sentence), vocabulary: sentenceVocabulary,
+            build: { t in
+                t.sign(path: Paths.swipe); t.rest(1.5)
+                t.sign(path: Paths.swipe); t.rest(1.5)
+                t.sign(path: Paths.circle); t.rest(1.5)
+                t.sign(path: Paths.raise); t.rest(1.5)
+                t.press(.confirm); t.rest(0.5)
+            },
+            mustContainInOrder: [
+                "pending SWIPE SWIPE \"Open open.\"", "recognized DELETE-LAST", "pending SWIPE \"Open.\"",
+                "pending SWIPE RAISE \"Open calculator.\"", "send \"Open calculator.\"",
+            ],
+            mustNotContain: ["send \"Open open.\"", "emergency stop"]
+        ),
         Scenario(
             name: "sign-then-confirm-sign",
             notes: "A command sign queues a message; signing CONFIRM sends it.",

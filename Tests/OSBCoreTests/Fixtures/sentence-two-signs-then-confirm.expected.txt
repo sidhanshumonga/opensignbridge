@@ -1,0 +1,9 @@
+[ 0.20] segment started
+[ 1.87] recognized SWIPE
+[ 1.87] pending SWIPE "Open."
+[ 2.63] segment started
+[ 4.30] recognized RAISE
+[ 4.30] pending SWIPE RAISE "Open calculator."
+[ 5.07] segment started
+[ 6.67] recognized CONFIRM
+[ 6.67] send "Open calculator."

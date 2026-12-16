@@ -32,7 +32,7 @@ import Testing
             // Without Accessibility it stops even earlier; both are refusals.
             switch e {
             case .accessibilityNotTrusted, .wrongApp: break
-            case .noTextField: Issue.record("got past the focus check: \(e)")
+            case .noTextField, .targetNotRunning, .inputNotFound, .notSubmitted, .typingNotVerified: Issue.record("got past the focus check: \(e)")
             }
         } catch {
             Issue.record("unexpected error \(error)")
@@ -48,6 +48,33 @@ import Testing
         #expect(try JSONDecoder().decode([TargetConfig].self, from: data) == TargetConfig.presets)
     }
 
+    @Test func legacyChatGPTPresetIsReplacedButUserEditsAreKept() {
+        let migrated = TargetConfig.merged(withSaved: [.dryRunTarget, .legacyChatGPTPreset])
+        #expect(migrated.contains(.skydive))
+        #expect(migrated.contains(.chatgptDesktop))
+        #expect(!migrated.contains(.legacyChatGPTPreset))
+
+        var edited = TargetConfig.legacyChatGPTPreset
+        edited.invokeDelayMs = 900
+        #expect(TargetConfig.merged(withSaved: [edited]).contains(edited))
+    }
+
+    @Test func targetsWithoutDoubleTapKeyStillDecode() throws {
+        let json = #"[{"id":"x","name":"X","bundleIDPrefixes":[],"invokeDelayMs":300,"submitWithReturn":false,"stopKeys":[],"dryRun":false}]"#
+        let decoded = try JSONDecoder().decode([TargetConfig].self, from: Data(json.utf8))
+        #expect(decoded.first?.invokeDoubleTap == nil)
+    }
+
+    @Test func skydivePresetMatchesTheInstalledApp() {
+        #expect(TargetConfig.skydive.bundleIDPrefixes == ["com.openai.sky.dive"])
+        #expect(TargetConfig.skydive.stopKeys == [.escape, .escape])
+        #expect(TargetConfig.skydive.directInput?.showMenuItem == "Show Composer")
+        #expect(TargetConfig.skydive.directInput?.role == "AXTextArea")
+        #expect(TargetConfig.skydive.stopButtonTitle == "Stop Skydive")
+        #expect(TargetConfig.skydive.pressBeforeTyping == ["Mute microphone"])
+        #expect(TargetConfig.skydive.launchIfNeeded == true)
+    }
+
     @Test func keyChordDescriptions() {
         #expect(KeyChord.controlSpace.description == "⌃Space")
         #expect(KeyChord.paste.description == "⌘V")
@@ -55,63 +82,18 @@ import Testing
     }
 }
 
-/// Real typing into TextEdit through the Accessibility API. Opt-in because it opens a TextEdit
-/// window and needs Accessibility granted to whatever runs the tests (Terminal, Xcode, …):
+/// Real typing into TextEdit through the Accessibility API, from the test process. Opt-in: it opens
+/// a TextEdit window, and macOS checks the permission of the app that launched the tests (Terminal,
+/// iTerm, Xcode…), which must be enabled and then restarted.
 ///
 ///     OSB_E2E_AX=1 swift test --filter AccessibilityE2E
+///
+/// `scripts/e2e-accessibility.sh` runs the same check inside OpenSignBridge.app instead, using the
+/// app's own permission. That's usually easier, and it's the permission that matters for real use.
 @Suite("AccessibilityE2E", .enabled(if: ProcessInfo.processInfo.environment["OSB_E2E_AX"] == "1"), .serialized)
 @MainActor struct AccessibilityE2ETests {
-    static let textEdit = TargetConfig(id: "e2e-textedit", name: "TextEdit", bundleIDPrefixes: ["com.apple.TextEdit"])
-
-    @Test func typesIntoTextEditAndRestoresClipboard() async throws {
-        try #require(AXIsProcessTrusted(), "Grant Accessibility to the app running the tests, then re-run.")
-
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("osb-e2e-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let file = dir.appendingPathComponent("osb-e2e.txt")
-        try "".write(to: file, atomically: true, encoding: .utf8)
-        defer {
-            closeTextEditDocument(named: file.lastPathComponent)
-            try? FileManager.default.removeItem(at: dir)
-        }
-
-        let pb = NSPasteboard.general
-        let clipboardBefore = "osb-clipboard-\(UUID().uuidString.prefix(6))"
-        pb.clearContents()
-        pb.setString(clipboardBefore, forType: .string)
-
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
-        _ = try await NSWorkspace.shared.open([file], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"), configuration: config)
-        try await waitUntil(seconds: 8) {
-            TargetDriver.isFocused(Self.textEdit) && AX.focusedElement().map(AX.isTextInput) == true
-        }
-
-        let marker = "osb-e2e-\(UUID().uuidString.prefix(8))"
-        let method = try await TargetDriver.deliver(marker, to: Self.textEdit)
-        try await Task.sleep(for: .milliseconds(400))
-
-        let value = AX.focusedElement().flatMap { AX.string($0, kAXValueAttribute) } ?? ""
-        #expect(value.contains(marker), "TextEdit doesn't contain the marker (method: \(method)); value: \(value)")
-        #expect(pb.string(forType: .string) == clipboardBefore, "clipboard was not restored")
-    }
-
-    private func waitUntil(seconds: Double, _ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !condition() {
-            guard Date() < deadline else {
-                Issue.record("timed out waiting for TextEdit to be focused")
-                throw CancellationError()
-            }
-            try await Task.sleep(for: .milliseconds(150))
-        }
-    }
-
-    private func closeTextEditDocument(named name: String) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = ["-e", "tell application \"TextEdit\" to close (every document whose name is \"\(name)\") saving no"]
-        try? p.run()
-        p.waitUntilExit()
+    @Test func typesIntoTextEditAndRestoresClipboard() async {
+        let report = await AccessibilitySelfTest.run()
+        #expect(report.passed, "\(report.lines.joined(separator: "\n"))\nTip: scripts/e2e-accessibility.sh runs this inside the app instead.")
     }
 }

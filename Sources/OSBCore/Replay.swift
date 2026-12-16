@@ -23,11 +23,17 @@ public struct ReplaySettings: Codable, Equatable, Sendable {
     public var mode: SegmentationMode
     public var policy: SendPolicy
     public var zone: SigningZone
+    /// nil (older sessions) = single.
+    public var compose: ComposeMode?
 
-    public init(mode: SegmentationMode = .presence, policy: SendPolicy = .confirm, zone: SigningZone = SigningZone()) {
+    public init(
+        mode: SegmentationMode = .presence, policy: SendPolicy = .confirm, zone: SigningZone = SigningZone(),
+        compose: ComposeMode? = nil
+    ) {
         self.mode = mode
         self.policy = policy
         self.zone = zone
+        self.compose = compose
     }
 }
 
@@ -139,12 +145,14 @@ public enum EventSummary {
 /// timer-driven behaviour (auto-send) happens exactly as it would live.
 public enum ReplayRunner {
     public static func makeEngine(for session: ReplaySession) -> BridgeEngine {
-        BridgeEngine(
+        let engine = BridgeEngine(
             mode: session.settings.mode,
             policy: session.settings.policy,
             zone: session.settings.zone,
             recognizer: TemplateRecognizer(vocabulary: session.vocabulary)
         )
+        engine.compose = session.settings.compose ?? .single
+        return engine
     }
 
     public static func apply(_ input: ReplayInput, to engine: BridgeEngine, at time: TimeInterval) -> [EngineEvent] {

@@ -23,6 +23,7 @@ public final class BridgeEngine {
     public let gate: ConfirmationGate
     public var zone: SigningZone
     public var recognizer: SignRecognizer?
+    public var compose: ComposeMode = .single
     public private(set) var recordingLabel: String?
 
     private var buffer = FrameBuffer()
@@ -104,8 +105,18 @@ public final class BridgeEngine {
                 return [.recognized(r)] + confirm()
             case VocabularyEntry.cancelLabel:
                 return [.recognized(r)] + cancel()
+            case VocabularyEntry.deleteLastLabel:
+                guard compose == .sentence, let before = gate.pending else { return [.recognized(r)] }
+                if let p = gate.deleteLast(now: now) { return [.recognized(r), .pending(p)] }
+                return [.recognized(r), .cancelled(before)]
             default:
-                return [.recognized(r), .pending(gate.propose(label: r.label, text: r.prompt, now: now))]
+                switch compose {
+                case .single:
+                    return [.recognized(r), .pending(gate.propose(label: r.label, text: r.prompt, now: now))]
+                case .sentence:
+                    let word = SignedWord(gloss: r.label, meaning: r.prompt)
+                    return [.recognized(r), .pending(gate.append(word, now: now))]
+                }
             }
         }
     }

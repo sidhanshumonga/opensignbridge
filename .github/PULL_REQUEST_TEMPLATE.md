@@ -10,7 +10,7 @@
 
 - [ ] `swift test` passes
 - [ ] `scripts/e2e-app.sh` passes
-- [ ] Touches `OSBCore/Injection`? Then I ran `OSB_E2E_AX=1 swift test --filter AccessibilityE2E` → result:
+- [ ] Touches `OSBCore/Injection`? Then I ran `scripts/e2e-accessibility.sh` → result:
 - [ ] No safety invariant in CONTRIBUTING.md is weakened
 - [ ] No new network access, telemetry or dependency (or it's discussed in the linked issue)
 

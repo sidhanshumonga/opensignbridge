@@ -55,6 +55,17 @@ final class AppModel: ObservableObject {
     }
     @Published var autoSend: Bool { didSet { defaults.set(autoSend, forKey: "autoSend"); applyPolicy() } }
     @Published var autoSendDelay: Double { didSet { defaults.set(autoSendDelay, forKey: "autoSendDelay"); applyPolicy() } }
+    @Published var compose: ComposeMode {
+        didSet { defaults.set(compose.rawValue, forKey: "compose"); engine.compose = compose; scheduleRewrite() }
+    }
+    /// Sentence mode: rewrite the word-by-word reading into natural English with the on-device model.
+    @Published var rewriteSentences: Bool {
+        didSet { defaults.set(rewriteSentences, forKey: "rewriteSentences"); scheduleRewrite() }
+    }
+    @Published private(set) var isRewriting = false
+    private var rewriteTask: Task<Void, Never>?
+    private let rewriter: GlossRewriter = OnDeviceGlossRewriter()
+
     @Published var zoneMinY: Double {
         didSet { defaults.set(zoneMinY, forKey: "zoneMinY"); engine.zone.minY = zoneMinY }
     }
@@ -79,6 +90,12 @@ final class AppModel: ObservableObject {
         let eventsOut: URL
     }
     private let replay: ReplayLaunch?
+    /// `--ax-selftest <report-file>`: type into TextEdit using this app's own Accessibility permission.
+    private let axSelfTestOut: URL? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--ax-selftest"), i + 1 < args.count else { return nil }
+        return URL(fileURLWithPath: args[i + 1])
+    }()
     private var replayLog: [String] = []
 
     var target: TargetConfig { targets.first { $0.id == targetID } ?? .dryRunTarget }
@@ -97,15 +114,15 @@ final class AppModel: ObservableObject {
             mode = s.mode
             if case .autoSend(let delay) = s.policy { autoSend = true; autoSendDelay = delay } else { autoSend = false; autoSendDelay = 3 }
             zoneMinY = s.zone.minY
+            compose = s.compose ?? .single
+            rewriteSentences = false // replays stay deterministic
             engine = BridgeEngine(mode: s.mode, policy: s.policy, zone: s.zone)
+            engine.compose = s.compose ?? .single
         } else {
             vocabulary = (try? vocabularyStore.load()) ?? .starter
 
             // Seed targets.json with the presets the first time, then respect the user's edits.
-            var loaded = (try? targetStore.load()) ?? []
-            for preset in TargetConfig.presets where !loaded.contains(where: { $0.id == preset.id }) {
-                loaded.append(preset)
-            }
+            let loaded = TargetConfig.merged(withSaved: (try? targetStore.load()) ?? [])
             targets = loaded
             try? targetStore.save(loaded)
 
@@ -116,14 +133,40 @@ final class AppModel: ObservableObject {
             autoSend = d.bool(forKey: "autoSend")
             autoSendDelay = max(SendPolicy.minimumAutoDelay, d.object(forKey: "autoSendDelay") as? Double ?? 3)
             zoneMinY = savedZone
+            let savedCompose = ComposeMode(rawValue: d.string(forKey: "compose") ?? "") ?? .single
+            compose = savedCompose
+            rewriteSentences = d.object(forKey: "rewriteSentences") as? Bool ?? true
             engine = BridgeEngine(mode: savedMode, zone: SigningZone(minY: savedZone))
+            engine.compose = savedCompose
             applyPolicy()
         }
         rebuildRecognizer()
 
         camera.onFrame = { [weak self] frame in self?.handle(frame) }
         hud = HUDController(model: self)
-        if let replay {
+        if let i = CommandLine.arguments.firstIndex(of: "--deliver"), i + 3 < CommandLine.arguments.count {
+            // Developer check: deliver one message to a target exactly as a confirmed sign would.
+            let id = CommandLine.arguments[i + 1], text = CommandLine.arguments[i + 2]
+            let out = URL(fileURLWithPath: CommandLine.arguments[i + 3])
+            Task { @MainActor in
+                var result: String
+                if let target = self.targets.first(where: { $0.id == id }) {
+                    do { result = "ok: " + (try await TargetDriver.deliver(text, to: target)) }
+                    catch { result = "error: \(error.localizedDescription)" }
+                } else { result = "error: no target \(id)" }
+                try? (result + "\n").write(to: out, atomically: true, encoding: .utf8)
+                exit(0)
+            }
+        } else if let i = CommandLine.arguments.firstIndex(of: "--probe-invoke"), i + 2 < CommandLine.arguments.count {
+            let id = CommandLine.arguments[i + 1], out = URL(fileURLWithPath: CommandLine.arguments[i + 2])
+            Task { @MainActor in
+                let lines = await TargetDriver.probeInvoke(self.targets.first { $0.id == id } ?? .skydive)
+                try? (lines.joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
+                exit(0)
+            }
+        } else if let out = axSelfTestOut {
+            Task { @MainActor in await self.runAXSelfTest(writingTo: out) }
+        } else if let replay {
             Task { @MainActor in self.runReplay(replay) }
         } else {
             registerHotKeys()
@@ -222,11 +265,14 @@ final class AppModel: ObservableObject {
                 }
             case .pending(let p):
                 pending = p
+                scheduleRewrite()
             case .send(let p):
                 pending = nil
+                rewriteTask?.cancel()
                 deliver(p)
             case .cancelled(let p):
                 pending = nil
+                rewriteTask?.cancel()
                 post("Cancelled “\(p.text)”.", .info)
             case .stopProgress(let v):
                 stopProgress = v
@@ -234,6 +280,35 @@ final class AppModel: ObservableObject {
                 performStop()
             }
         }
+    }
+
+    /// Language name used when asking the model to rewrite, from the vocabulary's pack.
+    var languageName: String { SignLanguagePack.pack(id: vocabulary.language)?.name ?? "sign language" }
+
+    /// Rewrite the pending sentence a moment after the last sign, so quick signing doesn't start a
+    /// rewrite per sign. The rewrite only replaces the shown text if the sentence hasn't changed.
+    private func scheduleRewrite() {
+        rewriteTask?.cancel()
+        isRewriting = false
+        guard replay == nil, compose == .sentence, rewriteSentences, OnDeviceGlossRewriter.isAvailable,
+              let p = pending, p.signs.count >= 2, !p.rewritten else { return }
+        let signs = p.signs, id = p.id, language = languageName, rewriter = rewriter
+        isRewriting = true
+        rewriteTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            let text = await rewriter.rewrite(signs, language: language)
+            guard !Task.isCancelled, let self else { return }
+            self.isRewriting = false
+            if let text, let revised = self.engine.gate.revise(id: id, signs: signs, text: text) {
+                self.pending = revised
+            }
+        }
+    }
+
+    func adopt(_ pack: SignLanguagePack) {
+        let added = vocabulary.adopt(pack)
+        post("Added \(added) \(pack.name) signs. Record each one to use it.", .success)
     }
 
     private func deliver(_ p: PendingUtterance) {
@@ -390,6 +465,21 @@ final class AppModel: ObservableObject {
     private func captureInput(_ input: ReplayInput) {
         guard isCapturingSession else { return }
         captureInputs.append(TimedInput(time: ProcessInfo.processInfo.systemUptime, input: input))
+    }
+
+    // MARK: - Accessibility self-test (E2E)
+
+    private func runAXSelfTest(writingTo out: URL) async {
+        if !AXIsProcessTrusted() {
+            // Shows the system prompt and adds OpenSignBridge to the Accessibility list.
+            requestAccessibility()
+        }
+        let report = await AccessibilitySelfTest.run()
+        let text = report.lines.joined(separator: "\n") + "\n"
+        if (try? text.write(to: out, atomically: true, encoding: .utf8)) == nil {
+            FileHandle.standardOutput.write(Data(text.utf8))
+        }
+        exit(report.passed ? 0 : 1)
     }
 
     // MARK: - Headless replay (E2E)

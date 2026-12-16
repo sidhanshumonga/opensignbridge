@@ -93,7 +93,23 @@ struct HUDView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(p.label).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(.secondary)
-                Text(p.text).font(.system(size: 17, weight: .medium)).lineLimit(2)
+                    .lineLimit(1)
+                Text(p.text).font(.system(size: 17, weight: .medium)).lineLimit(3)
+            }
+            if !p.signs.isEmpty {
+                HStack(spacing: 6) {
+                    if model.isRewriting {
+                        ProgressView().controlSize(.mini)
+                        Text("Rewriting in English…")
+                    } else if p.rewritten {
+                        Image(systemName: "sparkles")
+                        Text("Rewritten on this Mac. Check it before sending.")
+                    } else {
+                        Text("Word by word.")
+                    }
+                    Text("Keep signing to add words · DELETE-LAST removes one")
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             if let deadline = p.deadline {
                 TimelineView(.periodic(from: .now, by: 0.05)) { _ in

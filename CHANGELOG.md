@@ -5,9 +5,14 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Sign-language packs, starting with American Sign Language (ASL): ~45 starter glosses with English meanings and dictionary look-up links.
+- Sentence mode: several signs build one message; DELETE-LAST control sign; CONFIRM sends the sentence.
+- Optional on-device rewrite of glosses into natural English with Apple's Foundation Models (shown for confirmation, never sent unseen).
+- Skydive (ChatGPT's agent) target: opens Skydive and its composer, mutes listening, types, presses Return; stop presses Skydive's Stop button.
+- Main window at launch (menu-bar icon can hide behind the notch); Accessibility self-test (`scripts/e2e-accessibility.sh`).
 - Replayable session format and `osb-replay` CLI.
 - Menu › Capture debug session: saves landmarks and inputs (no video) for bug reports.
-- Golden-file regression suite: 18 scripted sessions as frozen fixtures, with required and forbidden event checks.
+- Golden-file regression suite: 20 scripted sessions as frozen fixtures, with required and forbidden event checks.
 - `scripts/e2e-app.sh`: the packaged app replays fixtures headless (`--replay`) and must match the core engine.
 - Always-on delivery safety tests; opt-in Accessibility E2E test typing into TextEdit.
 - `OSB_SUPPORT_DIR` to isolate app data (used by tests).

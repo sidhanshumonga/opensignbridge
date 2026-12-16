@@ -1,0 +1,13 @@
+[ 0.20] segment started
+[ 1.87] recognized SWIPE
+[ 1.87] pending SWIPE "Open."
+[ 2.63] segment started
+[ 4.30] recognized SWIPE
+[ 4.30] pending SWIPE SWIPE "Open open."
+[ 5.07] segment started
+[ 6.73] recognized DELETE-LAST
+[ 6.73] pending SWIPE "Open."
+[ 7.50] segment started
+[ 9.17] recognized RAISE
+[ 9.17] pending SWIPE RAISE "Open calculator."
+[ 9.73] send "Open calculator."

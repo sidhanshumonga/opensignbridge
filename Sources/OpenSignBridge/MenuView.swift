@@ -31,6 +31,18 @@ struct MenuView: View {
                 Text("Push-to-sign (\(HotKeyCenter.pushToSign.display))").tag(SegmentationMode.explicit)
             }
 
+            Picker("Each sign", selection: $model.compose) {
+                Text("Is a whole message").tag(ComposeMode.single)
+                Text("Adds a word (sign CONFIRM to send)").tag(ComposeMode.sentence)
+            }
+            if model.compose == .sentence {
+                Toggle("Rewrite into natural English (on this Mac)", isOn: $model.rewriteSentences)
+                if model.rewriteSentences, let why = OnDeviceGlossRewriter.unavailableReason {
+                    Text("Word-by-word for now: \(why)").font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             Toggle("Auto-send after a countdown", isOn: $model.autoSend)
             if model.autoSend {
                 Stepper(value: $model.autoSendDelay, in: SendPolicy.minimumAutoDelay...10, step: 0.5) {

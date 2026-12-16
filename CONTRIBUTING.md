@@ -78,7 +78,7 @@ Opening `Package.swift` in Xcode works for editing and running tests. To run the
 | **Unit**: one component at a time | `Tests/OSBCoreTests/CoreTests.swift`, `InjectionTests.swift` | yes |
 | **Regression**: whole sessions against golden transcripts | `RegressionTests.swift`, `Scenarios.swift`, `Fixtures/` | yes |
 | **App E2E**: the packaged `.app` replays fixtures in real time | `scripts/e2e-app.sh` | yes |
-| **Accessibility E2E**: real typing into TextEdit | `InjectionTests.swift` (`AccessibilityE2E`) | no (needs a permission grant) |
+| **Accessibility E2E**: real typing into TextEdit | `scripts/e2e-accessibility.sh` (or `AccessibilityE2E` in `InjectionTests.swift`) | no (needs a permission grant) |
 
 ### Regression tests and goldens
 
@@ -119,10 +119,14 @@ Replay mode uses a temporary `OSB_SUPPORT_DIR`, so it never touches your real vo
 ### Accessibility E2E (opt-in)
 
 ```bash
-OSB_E2E_AX=1 swift test --filter AccessibilityE2E
+scripts/e2e-accessibility.sh
 ```
 
-This needs Accessibility granted to whatever runs the tests (Terminal, iTerm, Xcode) under System Settings › Privacy & Security › Accessibility. It opens a temporary TextEdit document, types a marker through the real delivery path, checks the marker arrived and that your clipboard was restored, then closes the document without saving. Run it before merging any change to `OSBCore/Injection`.
+This launches OpenSignBridge.app in a self-test mode. It opens a temporary TextEdit document, types a marker through the real delivery path, checks the marker arrived and that your clipboard was restored, then closes the document without saving. Run it before merging any change to `OSBCore/Injection`, and don't click anything while it runs.
+
+The first run asks you to enable **OpenSignBridge** under System Settings › Privacy & Security › Accessibility; then run it again. If the switch is ON but the test still says the permission is missing, the grant belongs to an older build: run `tccutil reset Accessibility org.opensignbridge.OpenSignBridge` and grant it again.
+
+You can also run the same check from the test process with `OSB_E2E_AX=1 swift test --filter AccessibilityE2E`. Then macOS checks the app you launched the tests from (Terminal, iTerm, Xcode), which must be enabled **and restarted** first.
 
 ## Safety invariants
 
@@ -150,7 +154,7 @@ If you can't verify a value, say so in `notes`, as the ChatGPT preset does.
 ## Pull requests
 
 - One topic per PR. Open an issue first for anything larger than a bug fix.
-- Run `swift test` and `scripts/e2e-app.sh` before pushing. If you changed `Injection/`, run the Accessibility E2E test as well.
+- Run `swift test` and `scripts/e2e-app.sh` before pushing. If you changed `Injection/`, run `scripts/e2e-accessibility.sh` as well.
 - Fill in the PR template, including the safety checklist.
 - Commits: imperative mood, with a first line under ~72 characters (`Add BSL two-hand stop variant`). Explain *why* in the body.
 - By contributing, you agree your work is released under the [MIT License](LICENSE).

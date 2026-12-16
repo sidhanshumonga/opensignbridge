@@ -13,6 +13,8 @@ cd "$(dirname "$0")/.."
 
 FIXTURES=Tests/OSBCoreTests/Fixtures
 SCENARIOS=(
+  sentence-two-signs-then-confirm
+  sentence-delete-last
   sign-then-confirm-sign
   sign-then-cancel-sign
   confirm-by-hotkey

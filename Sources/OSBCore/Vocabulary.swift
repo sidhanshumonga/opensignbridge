@@ -20,6 +20,9 @@ public struct SignSample: Codable, Sendable, Identifiable, Equatable {
 public struct VocabularyEntry: Codable, Sendable, Identifiable, Equatable {
     public static let confirmLabel = "CONFIRM"
     public static let cancelLabel = "CANCEL"
+    /// Sentence mode: remove the last sign from the sentence being built.
+    public static let deleteLastLabel = "DELETE-LAST"
+    public static let controlLabels: Set<String> = [confirmLabel, cancelLabel, deleteLastLabel]
 
     public var id: UUID
     public var label: String
@@ -33,17 +36,34 @@ public struct VocabularyEntry: Codable, Sendable, Identifiable, Equatable {
         self.samples = samples
     }
 
-    /// CONFIRM and CANCEL act on the pending message instead of sending text.
-    public var isControl: Bool { label == Self.confirmLabel || label == Self.cancelLabel }
+    /// CONFIRM, CANCEL and DELETE-LAST act on the pending message instead of sending text.
+    public var isControl: Bool { Self.controlLabels.contains(label) }
 }
 
 public struct Vocabulary: Codable, Sendable, Equatable {
     public var version: Int
     public var entries: [VocabularyEntry]
+    /// The sign language this vocabulary is in, as a `SignLanguagePack` id (e.g. "ase" for ASL).
+    /// nil = the signer's own signs, no particular language.
+    public var language: String?
 
-    public init(version: Int = 1, entries: [VocabularyEntry]) {
+    public init(version: Int = 1, entries: [VocabularyEntry], language: String? = nil) {
         self.version = version
         self.entries = entries
+        self.language = language
+    }
+
+    /// Add a pack's entries that aren't here yet (matched by label). Existing entries and their
+    /// samples are kept. Returns how many were added.
+    @discardableResult
+    public mutating func adopt(_ pack: SignLanguagePack) -> Int {
+        language = pack.id
+        var added = 0
+        for entry in pack.entries where !entries.contains(where: { $0.label == entry.label }) {
+            entries.append(VocabularyEntry(label: entry.label, prompt: entry.prompt))
+            added += 1
+        }
+        return added
     }
 
     /// Labels and prompts only — no samples. The signer records every sign themselves.

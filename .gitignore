@@ -3,3 +3,7 @@ build/
 .swiftpm/
 *.xcodeproj/
 .DS_Store
+
+# Kaggle training outputs (download into training/asl/output/)
+training/asl/output/
+training/asl/*.zip

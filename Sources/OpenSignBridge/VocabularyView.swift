@@ -1,12 +1,14 @@
+import AppKit
 import OSBCore
 import SwiftUI
 
 struct VocabularyView: View {
     @EnvironmentObject var model: AppModel
     @State private var selection: VocabularyEntry.ID?
+    @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: $selection) {
                 ForEach(model.vocabulary.entries) { entry in
                     HStack {
@@ -36,6 +38,17 @@ struct VocabularyView: View {
             }
         }
         .frame(minWidth: 820, minHeight: 540)
+        .onAppear {
+            // Menu-bar apps don't come forward on their own, and an empty selection left the
+            // window looking blank. Bring it forward and open on the user's first sign.
+            NSApp.activate()
+            columns = .all
+            if selection == nil {
+                selection = (model.vocabulary.entries.last { !$0.isControl && !$0.samples.isEmpty }
+                    ?? model.vocabulary.entries.first { !$0.isControl }
+                    ?? model.vocabulary.entries.first)?.id
+            }
+        }
     }
 
     private var intro: some View {
@@ -52,6 +65,20 @@ struct VocabularyView: View {
             5. Press “Check vocabulary” to find signs that are too alike.
             """)
             .fixedSize(horizontal: false, vertical: true)
+            ForEach(SignLanguagePack.all) { pack in
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(pack.summary).fixedSize(horizontal: false, vertical: true)
+                        Button(model.vocabulary.language == pack.id ? "Add any missing \(pack.name) signs" : "Add \(pack.name) starter signs") {
+                            model.adopt(pack)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text(pack.name).font(.headline)
+                }
+                .frame(maxWidth: 520)
+            }
             SkeletonView(frame: model.lastFrame, zoneMinY: model.zoneMinY, stopMinY: model.engine.stopDetector.config.minWristY)
                 .frame(maxWidth: 520)
             Spacer()
@@ -112,13 +139,18 @@ private struct EntryDetail: View {
                     if entry.isControl {
                         Text(entry.label == VocabularyEntry.confirmLabel
                              ? "Signing this sends the pending message."
+                             : entry.label == VocabularyEntry.deleteLastLabel
+                             ? "In sentence mode, signing this removes the last sign you added."
                              : "Signing this drops the pending message.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
-                        TextField("Sends", text: Binding(
+                        TextField(model.compose == .sentence ? "Means" : "Sends", text: Binding(
                             get: { entry.prompt },
                             set: { model.vocabulary.entries[index].prompt = $0 }
                         ), axis: .vertical)
+                        if let pack = SignLanguagePack.pack(id: model.vocabulary.language), let url = pack.lookup(entry.label) {
+                            Link("Look up \(entry.label) (\(pack.name))", destination: url).font(.caption)
+                        }
                     }
                 }
 

@@ -48,8 +48,69 @@ public struct KeyChord: Codable, Equatable, Hashable, Sendable, CustomStringConv
     ]
 }
 
+/// A modifier key on its own, for "double-tap ⌘"-style shortcuts.
+public enum ModifierKey: String, Codable, Sendable, CaseIterable {
+    case command, option, control, shift
+
+    var keyCode: UInt16 {
+        switch self {
+        case .command: 55
+        case .option: 58
+        case .control: 59
+        case .shift: 56
+        }
+    }
+
+    var flag: CGEventFlags {
+        switch self {
+        case .command: .maskCommand
+        case .option: .maskAlternate
+        case .control: .maskControl
+        case .shift: .maskShift
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .command: "⌘"
+        case .option: "⌥"
+        case .control: "⌃"
+        case .shift: "⇧"
+        }
+    }
+}
+
 /// Posts synthetic key events. Requires the Accessibility permission.
 public enum KeyPoster {
+    /// Press and release a modifier on its own twice, like a person double-tapping ⌘.
+    public static func doubleTap(_ modifier: ModifierKey, gapMs: UInt32 = 90) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        for tap in 0..<2 {
+            if tap > 0 { usleep(gapMs * 1000) }
+            for down in [true, false] {
+                guard let ev = CGEvent(keyboardEventSource: source, virtualKey: modifier.keyCode, keyDown: down) else { continue }
+                ev.type = .flagsChanged
+                ev.flags = down ? modifier.flag : []
+                ev.post(tap: .cghidEventTap)
+                usleep(25_000)
+            }
+        }
+    }
+
+    /// Type text as Unicode key events, independent of keyboard layout.
+    public static func type(_ text: String) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        for chunk in Array(text.utf16).chunked(16) {
+            for down in [true, false] {
+                guard let ev = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+                ev.flags = []
+                chunk.withUnsafeBufferPointer { ev.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress) }
+                ev.post(tap: .cghidEventTap)
+            }
+            usleep(8_000)
+        }
+    }
+
     public static func post(_ chord: KeyChord) {
         let source = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
@@ -58,5 +119,11 @@ public enum KeyPoster {
             ev.flags = chord.flags
             ev.post(tap: .cghidEventTap)
         }
+    }
+}
+
+private extension Array {
+    func chunked(_ size: Int) -> [[Element]] {
+        stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
     }
 }

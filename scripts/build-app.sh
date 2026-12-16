@@ -4,8 +4,8 @@
 #   scripts/build-app.sh                 # release build, ad-hoc signed
 #   SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh
 #
-# Ad-hoc signing changes the app's identity on every build, so macOS will ask for Accessibility
-# again after each rebuild. Sign with a stable identity (even a self-signed one) to avoid that.
+# Ad-hoc builds pin their designated requirement to the bundle ID, so permission grants survive
+# rebuilds. Use a real SIGN_IDENTITY for anything you distribute.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,8 +21,14 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/OpenSignBridge"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
-codesign --force --options runtime \
-  --entitlements Resources/OpenSignBridge.entitlements \
-  --sign "$IDENTITY" "$APP"
+SIGN_ARGS=(--force --options runtime --entitlements Resources/OpenSignBridge.entitlements --sign "$IDENTITY")
+if [[ "$IDENTITY" == "-" ]]; then
+  # An ad-hoc signature's default designated requirement is the exact code hash, so macOS's
+  # Accessibility and Camera grants silently stop matching after every rebuild (the toggle in
+  # System Settings still shows ON). Pin the requirement to the bundle identifier instead, so
+  # local builds keep their grants. Release builds should use a real SIGN_IDENTITY.
+  SIGN_ARGS+=(-r='designated => identifier "org.opensignbridge.OpenSignBridge"')
+fi
+codesign "${SIGN_ARGS[@]}" "$APP"
 
 echo "Built $APP"
