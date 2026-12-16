@@ -72,8 +72,7 @@ struct VocabularyView: View {
             Text("Teach OSB your signs").font(.title2.bold())
             Text("""
             You record your own signs, in your own language and dialect, 3–5 times each. Matching runs \
-            entirely on this Mac. With the ASL starter signs, a few marked “built-in” also work before \
-            you record them, from a model trained on Deaf signers; your own recordings always win.
+            entirely on this Mac.
 
             1. Turn OSB on from the menu bar.
             2. Pick a sign on the left (or add one) and set the English it should send.

@@ -432,7 +432,12 @@ final class AppModel: ObservableObject {
 
     /// The bundled model (`OSB-ASL.mlpackage` in the app's Resources), or one placed in the support
     /// folder for development builds. Replays never load it, so they stay deterministic.
+    ///
+    /// Off by default: in live tests on a MacBook webcam it got none of 12 signs right (it was
+    /// trained on phone videos). Turn it on for experiments with
+    /// `defaults write org.opensignbridge.OpenSignBridge experimentalASLModel -bool true`.
     private func loadASLModel() {
+        guard UserDefaults.standard.bool(forKey: "experimentalASLModel") else { return }
         let candidates = [
             Bundle.main.url(forResource: "OSB-ASL", withExtension: "mlpackage"),
             OSBPaths.supportDirectory.appendingPathComponent("OSB-ASL.mlpackage"),
