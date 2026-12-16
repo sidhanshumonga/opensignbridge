@@ -51,6 +51,13 @@ struct SkeletonView: View {
                     ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(.white))
                 }
             }
+            if let face = frame?.face {
+                // Where the ASL model thinks the nose and eyes are: they should sit on the real ones.
+                for (p, r) in [(face.nose, 4.0), (face.leftEye, 3.0), (face.rightEye, 3.0)] {
+                    let c = pt(p)
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.yellow))
+                }
+            }
             if frame == nil {
                 ctx.draw(Text("Camera off").foregroundStyle(.secondary), at: CGPoint(x: size.width / 2, y: size.height / 2))
             }

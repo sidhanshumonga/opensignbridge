@@ -309,9 +309,10 @@ state, labels_path, out, t, features = sys.argv[1], sys.argv[2], sys.argv[3], in
 labels = json.load(open(labels_path))
 model = SignNet(len(labels), t, features)
 model.load_state_dict(torch.load(state, map_location='cpu'))
-traced = torch.jit.trace(WithSoftmax(model.eval()), torch.zeros(1, t, features))
+traced = torch.jit.trace(WithSoftmax(model.eval()).eval(), torch.zeros(1, t, features))
 ml = ct.convert(traced, inputs=[ct.TensorType(name='features', shape=(1, t, features))],
                 classifier_config=ct.ClassifierConfig(labels), convert_to='mlprogram',
+                compute_precision=ct.precision.FLOAT32,   # half precision flips close calls vs PyTorch
                 minimum_deployment_target=ct.target.macOS14)
 ml.short_description = 'OpenSignBridge ASL isolated-sign recogniser (250 signs, hand and face landmarks).'
 ml.input_description['features'] = f'osb_features: {t} frames x {features} hand and face features'

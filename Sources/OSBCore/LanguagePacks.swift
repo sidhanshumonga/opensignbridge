@@ -3,9 +3,10 @@ import Foundation
 /// A sign language OSB knows something about: its name, a starter vocabulary of glosses with
 /// English meanings, and where to look signs up.
 ///
-/// A pack does not contain sign data. Today every sign is still recorded by the signer (ideally a
-/// fluent signer of that language); the pack supplies the vocabulary and the language identity so
-/// sentences can be rewritten into English. A pretrained recognizer per pack is the next step.
+/// A pack does not contain sign data. Signs are recorded by the signer (ideally a fluent signer of
+/// that language); the pack supplies the vocabulary and the language identity so sentences can be
+/// rewritten into English. For ASL, a pretrained model (`ASLModel`) also covers the pack signs it
+/// knows, so those work before they're recorded.
 public struct SignLanguagePack: Sendable, Identifiable, Equatable {
     /// ISO 639-3 code: "ase" is American Sign Language.
     public let id: String

@@ -192,9 +192,9 @@ ASL comes first: it has the most open data and research behind it.
 - [x] ASL starter vocabulary with dictionary links
 - [x] Sentence mode, with `DELETE-LAST` and `CONFIRM`
 - [x] On-device rewrite of ASL glosses into natural English
-- [ ] **Pretrained ASL recognizer**, so common signs work without recording them first. It's trained on hand landmarks from Google's [Isolated Sign Language Recognition](https://www.kaggle.com/competitions/asl-signs) dataset (250 signs, recorded by Deaf signers, CC BY 4.0) and runs on-device with Core ML. The training notebook is in [`training/asl`](training/asl). *In progress.*
+- [ ] **Pretrained ASL recognizer**, so common signs work without recording them first. It's trained on hand and face landmarks from Google's [Isolated Sign Language Recognition](https://www.kaggle.com/competitions/asl-signs) dataset (250 signs, recorded by Deaf signers, CC BY 4.0) and runs on-device with Core ML. *First version in the app, being tested:* it covers the 12 starter signs that are in the dataset (OPEN, CLOSE, UP, DOWN, FIND, FINISH, YES, NO, NOW, READ, TOMORROW, WHERE), and gets 54% of all 250 signs right for signers it never saw. Your own recordings always take priority. Details in [`Models`](Models) and [`training/asl`](training/asl).
 - [ ] ASL fingerspelling, for names and words outside the vocabulary
-- [ ] Face and upper-body landmarks, for the facial grammar and signing space that hands alone miss
+- [ ] Face and upper-body landmarks, for the facial grammar and signing space that hands alone miss (started: the ASL model already uses where the hands are relative to the nose and eyes)
 - [ ] Testing with Deaf ASL signers, and adjusting to what they find
 
 ### Later
@@ -254,4 +254,4 @@ Contributions are welcome. The most useful right now aren't code: they're **Deaf
 
 ## License
 
-[MIT](LICENSE). The ASL recognizer, once it ships, is trained on data licensed CC BY 4.0 by its creators (Google, with PopSign at Georgia Tech and the Deaf Professional Arts Network).
+[MIT](LICENSE). The bundled ASL model is trained on data licensed CC BY 4.0 by its creators (Google, with PopSign at Georgia Tech and the Deaf Professional Arts Network).

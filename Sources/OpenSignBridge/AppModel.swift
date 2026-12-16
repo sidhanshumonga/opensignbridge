@@ -34,6 +34,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var log: [Note] = []
     @Published private(set) var recordingLabel: String?
     @Published private(set) var evaluation: TemplateRecognizer.Evaluation?
+    /// Pack signs the pretrained ASL model can recognize without recordings (empty if it's off).
+    @Published private(set) var modelLabels: [String] = []
+    private var aslModel: ASLModel?
     @Published private(set) var accessibilityTrusted = AXIsProcessTrusted()
     @Published private(set) var cameraStatus = CameraPipeline.authorization
 
@@ -99,7 +102,7 @@ final class AppModel: ObservableObject {
     private var replayLog: [String] = []
 
     var target: TargetConfig { targets.first { $0.id == targetID } ?? .dryRunTarget }
-    var recognizerReadyLabels: [String] { (engine.recognizer as? TemplateRecognizer)?.readyLabels ?? [] }
+    var recognizerReadyLabels: [String] { (engine.recognizer as? CombinedRecognizer)?.personal.readyLabels ?? [] }
 
     init() {
         replay = Self.parseReplayLaunch()
@@ -170,6 +173,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self.runReplay(replay) }
         } else {
             registerHotKeys()
+            loadASLModel()
         }
     }
 
@@ -376,7 +380,7 @@ final class AppModel: ObservableObject {
     }
 
     func evaluate() {
-        guard let r = engine.recognizer as? TemplateRecognizer else { return }
+        guard let r = (engine.recognizer as? CombinedRecognizer)?.personal else { return }
         evaluation = r.leaveOneOut()
     }
 
@@ -410,8 +414,31 @@ final class AppModel: ObservableObject {
     }
 
     private func rebuildRecognizer() {
-        engine.recognizer = TemplateRecognizer(vocabulary: vocabulary)
+        // The pretrained model only applies to an ASL vocabulary; the signer's recordings come first.
+        let pretrained = vocabulary.language == SignLanguagePack.asl.id
+            ? aslModel.map { ASLModelRecognizer(model: $0, vocabulary: vocabulary) } : nil
+        engine.recognizer = CombinedRecognizer(personal: TemplateRecognizer(vocabulary: vocabulary), pretrained: pretrained)
+        modelLabels = pretrained?.labels ?? []
+        camera.tracksFace = pretrained?.model.usesFace ?? false
         evaluation = nil
+    }
+
+    /// The bundled model (`OSB-ASL.mlpackage` in the app's Resources), or one placed in the support
+    /// folder for development builds. Replays never load it, so they stay deterministic.
+    private func loadASLModel() {
+        let candidates = [
+            Bundle.main.url(forResource: "OSB-ASL", withExtension: "mlpackage"),
+            OSBPaths.supportDirectory.appendingPathComponent("OSB-ASL.mlpackage"),
+        ].compactMap { $0 }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard let url = candidates.first else { return }
+        Task { @MainActor in
+            do {
+                aslModel = try await ASLModel.load(from: url)
+                rebuildRecognizer()
+            } catch {
+                post("Couldn't load the ASL model: \(error.localizedDescription)", .warning)
+            }
+        }
     }
 
     private func registerHotKeys() {

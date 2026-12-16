@@ -18,6 +18,11 @@ struct VocabularyView: View {
                                 .background(.quaternary, in: Capsule())
                         }
                         Spacer()
+                        if model.modelLabels.contains(entry.label) {
+                            Text("built-in").font(.caption2).padding(.horizontal, 4)
+                                .background(.blue.opacity(0.18), in: Capsule())
+                                .help("The ASL model recognizes this sign without recordings. Your own recordings take priority.")
+                        }
                         SampleBadge(count: entry.samples.count)
                     }
                     .tag(entry.id)
@@ -55,8 +60,9 @@ struct VocabularyView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Teach OSB your signs").font(.title2.bold())
             Text("""
-            OSB doesn't ship a model of "the" sign for anything. You record your own signs, in your own \
-            language and dialect, 3–5 times each. Matching runs entirely on this Mac.
+            You record your own signs, in your own language and dialect, 3–5 times each. Matching runs \
+            entirely on this Mac. With the ASL starter signs, a few marked “built-in” also work before \
+            you record them, from a model trained on Deaf signers; your own recordings always win.
 
             1. Turn OSB on from the menu bar.
             2. Pick a sign on the left (or add one) and set the English it should send.
@@ -69,6 +75,13 @@ struct VocabularyView: View {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(pack.summary).fixedSize(horizontal: false, vertical: true)
+                        if pack.id == SignLanguagePack.asl.id, !model.modelLabels.isEmpty {
+                            Text("Built-in, no recording needed: \(model.modelLabels.joined(separator: ", ")). "
+                                 + "It gets these right about half the time for a new signer, so check before you confirm, "
+                                 + "and record any it misses.")
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         Button(model.vocabulary.language == pack.id ? "Add any missing \(pack.name) signs" : "Add \(pack.name) starter signs") {
                             model.adopt(pack)
                         }
