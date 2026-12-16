@@ -24,13 +24,20 @@ app. The data stays on Kaggle; only the trained model (a few MB) is downloaded.
 6. From the saved version's *Output* tab, download `osb_asl_model.zip`.
 
 The notebook stops early, before spending GPU time, if the GPU feature code disagrees with
-`osb_features.py` or if Core ML export fails. Set `SMOKE = True` in the first cell for a quick
+`osb_features.py`. Core ML export runs in its own process; if it fails, training still finishes and
+`model_state.pt` in the zip can be converted on a Mac. Set `SMOKE = True` in the first cell for a quick
 end-to-end check on 2,000 clips.
 
 ## What the model does and doesn't do
 
-- Input: 32 frames × 86 features from **hand** landmarks (no face or body yet), the same features OSB
-  computes from Apple Vision on the Mac.
+- Input: 32 frames × 103 features: 86 from **hand** landmarks, plus 17 that place the wrist and
+  thumb, index and middle fingertips relative to the face (nose and eyes, measured in eye-widths). The
+  face points matter because many signs differ mainly in *where* they're made: at the chin, the
+  forehead, the cheek. OSB computes the same features from Apple Vision on the Mac. The face points
+  are averages of a few MediaPipe face-mesh points chosen to match what Vision reports, and training
+  jitters them so small differences between the two trackers don't matter.
+- First run, hands only (Dec 2026): 46% top-1 / 68% top-5 on two held-out signers. The worst signs
+  were the ones made at the face (chin, mouth, nose, cheek), which is why face points were added.
 - Output: probabilities over the dataset's 250 signs, which are everyday vocabulary (it was collected
   for a children's ASL learning game), not a computer-command vocabulary. Only some overlap with
   OSB's ASL starter pack; the rest still uses the signer's own recordings.

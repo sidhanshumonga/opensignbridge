@@ -25,7 +25,7 @@ it as a Core ML model for the Mac app. The data never leaves Kaggle; the outputs
    close the tab.
 
 **Outputs** (Output tab of the saved version) — download `osb_asl_model.zip`:
-- `OSB-ASL.mlpackage` — the Core ML model (input `features` 1×32×86 → probabilities over 250 signs)
+- `OSB-ASL.mlpackage` — the Core ML model (input `features` 1×32×103 → probabilities over 250 signs)
 - `labels.json` — class index → sign
 - `testvectors.json` — inputs, features and expected predictions, so OSB's Swift port can be checked
 - `metrics.json` — held-out accuracy (signers the model never saw)
@@ -106,12 +106,19 @@ if SMOKE: train = train.sample(2000, random_state=SEED).reset_index(drop=True)
 print(len(train), 'clips,', train.participant_id.nunique(), 'signers,', len(labels), 'signs')
 
 HAND_TYPES = {'left_hand': 0, 'right_hand': 1}
+# MediaPipe face mesh points averaged into OSB's 3 face points (Apple Vision gives the same regions):
+# nose = tip + nostril wings, then each eye's outline (outer/inner corner, top, bottom).
+FACE_GROUPS = [[1, 2, 98, 327], [33, 133, 159, 145], [362, 263, 386, 374]]
+FACE_IDX = sorted({i for g in FACE_GROUPS for i in g})
 
 def load_clip(path):
     # MediaPipe (x right, y DOWN, 0..1) -> OSB (x right, y UP). Aspect is unknown here; training
     # stretches x randomly so the model copes with any camera shape.
     t = pq.read_table(f'{DATA}/{path}', columns=['frame', 'type', 'landmark_index', 'x', 'y'],
-                      filters=[('type', 'in', list(HAND_TYPES))]).to_pandas()
+                      filters=[[('type', 'in', list(HAND_TYPES))],
+                               [('type', '=', 'face'), ('landmark_index', 'in', FACE_IDX)]]).to_pandas()
+    face_rows = t[t.type == 'face']
+    t = t[t.type != 'face']
     if t.empty: return None
     frames = np.sort(t.frame.unique())
     fi = np.searchsorted(frames, t.frame.values)
@@ -119,11 +126,22 @@ def load_clip(path):
     arr = np.full((len(frames), 2, JOINTS, 2), np.nan, dtype=np.float32)
     arr[fi, hi, t.landmark_index.values, 0] = t.x.values
     arr[fi, hi, t.landmark_index.values, 1] = 1.0 - t.y.values
+    face = np.full((len(frames), 3, 2), np.nan, dtype=np.float32)
+    if not face_rows.empty:
+        on = np.isin(face_rows.frame.values, frames)
+        fr = face_rows[on]
+        pts = np.full((len(frames), 478, 2), np.nan, dtype=np.float32)
+        ffi = np.searchsorted(frames, fr.frame.values)
+        pts[ffi, fr.landmark_index.values, 0] = fr.x.values
+        pts[ffi, fr.landmark_index.values, 1] = 1.0 - fr.y.values
+        for g, idx in enumerate(FACE_GROUPS):
+            face[:, g] = pts[:, idx].mean(axis=1)      # NaN unless every point of the group exists
     keep = [f for f in range(len(arr)) if hand_present(arr[f, 0]) or hand_present(arr[f, 1])]
     if len(keep) < 4: return None
-    arr = arr[keep]
-    if len(arr) > MAX_RAW_FRAMES: arr = arr[resample_indices(len(arr), MAX_RAW_FRAMES)]
-    return arr
+    arr, face = arr[keep], face[keep]
+    if len(arr) > MAX_RAW_FRAMES:
+        r = resample_indices(len(arr), MAX_RAW_FRAMES); arr, face = arr[r], face[r]
+    return arr, face
 
 t0 = time.time()
 with Pool(os.cpu_count()) as pool:
@@ -136,9 +154,12 @@ clips = [c for c in clips if c is not None]
 
 N = len(clips)
 RAW = np.full((N, MAX_RAW_FRAMES, 2, JOINTS, 2), np.nan, dtype=np.float32)
+FACE = np.full((N, MAX_RAW_FRAMES, 3, 2), np.nan, dtype=np.float32)
 LENS = np.zeros(N, dtype=np.int64)
-for i, c in enumerate(clips):
-    RAW[i, :len(c)] = c; LENS[i] = len(c)
+for i, (c, f) in enumerate(clips):
+    RAW[i, :len(c)] = c; FACE[i, :len(f)] = f; LENS[i] = len(c)
+face_ok = ~np.isnan(FACE).any(-1).any(-1)
+print(f'face found in {face_ok.sum() / max(1, LENS.sum()):.1%} of frames with hands')
 Y = train.y.values.astype(np.int64)
 del clips; import gc; gc.collect()
 print('frames per clip: median', int(np.median(LENS)), 'max', LENS.max(), f'| cache {RAW.nbytes / 1e9:.1f} GB')
@@ -146,8 +167,9 @@ print('frames per clip: median', int(np.median(LENS)), 'max', LENS.max(), f'| ca
 
 md("## GPU feature pipeline (must equal the reference above)")
 code(r"""
-def torch_features(raw, lens, train=False):
-    # raw: (B, MAX_RAW_FRAMES, 2, 21, 2) float32 with NaN; lens: (B,). Returns (B, T, 86) float32.
+def torch_features(raw, lens, face, train=False):
+    # raw: (B, MAX_RAW_FRAMES, 2, 21, 2), face: (B, MAX_RAW_FRAMES, 3, 2) float32 with NaN;
+    # lens: (B,). Returns (B, T, 103) float32.
     B = raw.shape[0]; dev = raw.device
     L = lens.double()
     if train:
@@ -160,16 +182,27 @@ def torch_features(raw, lens, train=False):
     pos = s0[:, None] + (s1 - s0)[:, None] * torch.arange(T, device=dev, dtype=torch.float64) / (T - 1)
     idx = torch.minimum(torch.floor(pos + 0.5).long().clamp(min=0), (lens - 1)[:, None])
     x = raw[torch.arange(B, device=dev)[:, None], idx].float()          # (B, T, 2, 21, 2)
+    fc = face[torch.arange(B, device=dev)[:, None], idx].float()        # (B, T, 3, 2)
 
     if train:
+        # Apple Vision and MediaPipe don't place the nose and eyes identically: shift the nose and
+        # scale the eye width a little per sample, so the model doesn't depend on the exact spot.
+        eye_w = torch.linalg.norm(fc[:, :, 1] - fc[:, :, 2], dim=-1)  # (B, T)
+        shift = (torch.rand(B, 1, 2, device=dev) * 2 - 1) * 0.12 * eye_w[..., None]
+        mid = (fc[:, :, 1] + fc[:, :, 2]) / 2
+        k = torch.exp(torch.empty(B, 1, 1, device=dev).uniform_(math.log(0.88), math.log(1.12)))
+        fc = torch.stack([fc[:, :, 0] + shift, mid + (fc[:, :, 1] - mid) * k, mid + (fc[:, :, 2] - mid) * k], 2)
+        n_pts = x.shape[2] * x.shape[3]
+        both = torch.cat([x.reshape(B, T, n_pts, 2), fc], 2)              # transform hands and face together
         flip = (torch.rand(B, device=dev) < 0.5).float() * -2 + 1     # mirror: left-handed signing
         stretch = torch.exp(torch.empty(B, device=dev).uniform_(math.log(0.6), math.log(1.7)))
         theta = torch.empty(B, device=dev).uniform_(-0.26, 0.26)       # about ±15°
-        cx = x[..., 0] * (flip * stretch)[:, None, None, None]
-        cy = x[..., 1]
-        c, s = torch.cos(theta)[:, None, None, None], torch.sin(theta)[:, None, None, None]
-        x = torch.stack([c * cx - s * cy, s * cx + c * cy], -1)
-        x = x + torch.randn_like(x) * 0.003
+        cx = both[..., 0] * (flip * stretch)[:, None, None]
+        cy = both[..., 1]
+        c, s = torch.cos(theta)[:, None, None], torch.sin(theta)[:, None, None]
+        both = torch.stack([c * cx - s * cy, s * cx + c * cy], -1)
+        both = both + torch.randn_like(both) * 0.003
+        x, fc = both[:, :, :n_pts].reshape(B, T, 2, JOINTS, 2), both[:, :, n_pts:]
 
     wrist, mcp = x[..., 0, :], x[..., 9, :]
     d = torch.linalg.norm(mcp - wrist, dim=-1)
@@ -191,19 +224,28 @@ def torch_features(raw, lens, train=False):
     p = (wrist - centre[:, None, None, :]) / mean_scale[:, None, None, None]
     p = torch.nan_to_num(p, nan=0.0).clamp(-CLIP, CLIP) * pm[..., None]
     feat = torch.cat([pm[..., None], p, rel.flatten(-2)], -1)          # (B, T, 2, 43)
-    return feat.reshape(B, T, FEATURES)
+
+    nose = fc[:, :, 0]
+    eye_w = torch.linalg.norm(fc[:, :, 1] - fc[:, :, 2], dim=-1)
+    fp = (~torch.isnan(fc).any(-1).any(-1) & (torch.nan_to_num(eye_w, nan=0.0) > MIN_SCALE)).float()   # (B, T)
+    pts = x[:, :, :, list(FACE_JOINTS), :]                              # (B, T, 2, 4, 2), sorted slots
+    on_face = (pts - nose[:, :, None, None, :]) / torch.where(fp > 0, eye_w, torch.ones_like(eye_w))[:, :, None, None, None]
+    on_face = torch.nan_to_num(on_face, nan=0.0).clamp(-CLIP, CLIP) * pm[..., None, None] * fp[:, :, None, None, None]
+    return torch.cat([feat.reshape(B, T, HAND_FEATURES), fp[..., None], on_face.reshape(B, T, -1)], -1)
 
 RAW_T = torch.from_numpy(RAW).to(DEV)
+FACE_T = torch.from_numpy(FACE).to(DEV)
 LENS_T = torch.from_numpy(LENS).to(DEV)
 Y_T = torch.from_numpy(Y).to(DEV)
 
 # Parity check against the numpy reference (what the Swift app implements).
 check = np.random.default_rng(0).choice(N, size=min(200, N), replace=False)
-gpu = torch_features(RAW_T[check], LENS_T[check]).cpu().numpy()
+gpu = torch_features(RAW_T[check], LENS_T[check], FACE_T[check]).cpu().numpy()
 worst = 0.0
 for k, i in enumerate(check):
     frames = [[h for h in RAW[i, f].astype(np.float64)] for f in range(LENS[i])]
-    ref = sample_features(frames)
+    faces = [FACE[i, f].astype(np.float64) for f in range(LENS[i])]
+    ref = sample_features(frames, faces)
     worst = max(worst, float(np.abs(ref - gpu[k]).max()))
 print('max |numpy - torch| =', worst)
 assert worst < 1e-3, 'GPU features differ from the reference; fix before training.'
@@ -249,7 +291,7 @@ class SignNet(nn.Module):
         self.blocks = nn.Sequential(ConvBlock(d), ConvBlock(d), ConvBlock(d), Attention(d), ConvBlock(d), Attention(d))
         self.norm = nn.LayerNorm(d)
         self.head = nn.Sequential(nn.Dropout(0.3), nn.Linear(d, n_classes))
-    def forward(self, x):                      # (B, T, 86) -> logits (B, C)
+    def forward(self, x):                      # (B, T, features) -> logits (B, C)
         x = self.blocks(self.inp(x) + self.pos)
         return self.head(self.norm(x).mean(1))
 
@@ -271,8 +313,8 @@ traced = torch.jit.trace(WithSoftmax(model.eval()), torch.zeros(1, t, features))
 ml = ct.convert(traced, inputs=[ct.TensorType(name='features', shape=(1, t, features))],
                 classifier_config=ct.ClassifierConfig(labels), convert_to='mlprogram',
                 minimum_deployment_target=ct.target.macOS14)
-ml.short_description = 'OpenSignBridge ASL isolated-sign recogniser (250 signs, hand landmarks).'
-ml.input_description['features'] = 'osb_features: 32 frames x 86 hand features'
+ml.short_description = 'OpenSignBridge ASL isolated-sign recogniser (250 signs, hand and face landmarks).'
+ml.input_description['features'] = f'osb_features: {t} frames x {features} hand and face features'
 ml.save(out)
 print('saved', out)
 '''
@@ -327,7 +369,7 @@ def evaluate(idx):
     for s in range(0, len(idx), 1024):
         b = idx[s:s + 1024]
         with torch.autocast('cuda', dtype=torch.float16):
-            out = model(torch_features(RAW_T[b], LENS_T[b])).float()
+            out = model(torch_features(RAW_T[b], LENS_T[b], FACE_T[b])).float()
         p = out.softmax(-1); probs.append(p.cpu())
         correct += (p.argmax(-1) == Y_T[b]).sum().item()
         top5 += (p.topk(5, -1).indices == Y_T[b][:, None]).any(-1).sum().item()
@@ -340,7 +382,7 @@ for epoch in range(EPOCHS):
     for s in range(0, len(perm), BATCH):
         b = perm[s:s + BATCH]
         with torch.autocast('cuda', dtype=torch.float16):
-            loss = loss_fn(model(torch_features(RAW_T[b], LENS_T[b], train=True)), Y_T[b])
+            loss = loss_fn(model(torch_features(RAW_T[b], LENS_T[b], FACE_T[b], train=True)), Y_T[b])
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward(); scaler.unscale_(opt)
         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -383,9 +425,11 @@ rng = np.random.default_rng(1)
 vec = []
 model.eval().cpu()
 for i in rng.choice(va_idx.cpu().numpy(), size=min(16, len(va_idx)), replace=False):
-    raw = RAW[i, :LENS[i]].astype(np.float64)[resample_indices(LENS[i])]
+    r = resample_indices(LENS[i])
+    raw = RAW[i, :LENS[i]].astype(np.float64)[r]
+    faces = [None if np.isnan(f).any() else f for f in FACE[i, :LENS[i]].astype(np.float64)[r]]
     frames = [[h for h in f if hand_present(h)] for f in raw]
-    feats = sample_features(frames)
+    feats = sample_features(frames, faces)
     with torch.no_grad():
         p = torch.softmax(model(torch.from_numpy(feats)[None]), -1)[0].numpy()
     top = np.argsort(-p)[:5]
@@ -393,6 +437,7 @@ for i in rng.choice(va_idx.cpu().numpy(), size=min(16, len(va_idx)), replace=Fal
     vec.append({
         'sign': labels[Y[i]],
         'frames': [[js(h) for h in f] for f in frames],
+        'faces': [None if f is None else js(f) for f in faces],
         'features': np.round(feats, 6).tolist(),
         'top5': [[labels[k], round(float(p[k]), 5)] for k in top],
     })
