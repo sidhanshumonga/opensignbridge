@@ -11,3 +11,4 @@ training/asl/*.zip
 # Private launch drafts
 launch/
 .vercel
+__pycache__/

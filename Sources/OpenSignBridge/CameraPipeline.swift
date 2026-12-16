@@ -17,6 +17,9 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     var onFrame: ((HandFrame) -> Void)?
+    /// Also find the signer's nose and eyes each frame (for the pretrained ASL model, which needs to
+    /// know where a sign is made). Off by default: it costs extra Vision work per frame.
+    var tracksFace = false
 
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "org.opensignbridge.camera")
@@ -26,6 +29,8 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         r.maximumHandCount = 2
         return r
     }()
+
+    private let faceRequest = VNDetectFaceLandmarksRequest()
 
     static var authorization: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .video) }
 
@@ -69,7 +74,8 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let aspect = CGFloat(CVPixelBufferGetWidth(pixels)) / CGFloat(max(1, CVPixelBufferGetHeight(pixels)))
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
-        try? handler.perform([request])
+        let trackFace = tracksFace
+        try? handler.perform(trackFace ? [request, faceRequest] : [request])
 
         let hands: [HandPose] = (request.results ?? []).map { obs in
             var pts = [CGPoint?](repeating: nil, count: OSBCore.Joint.allCases.count)
@@ -82,8 +88,32 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             }
             return HandPose(points: pts, confidence: obs.confidence)
         }
-        let frame = HandFrame(time: ProcessInfo.processInfo.systemUptime, aspect: aspect, hands: hands)
+        let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
+        let face = trackFace ? Self.facePoints(faceRequest.results ?? [], imageSize: size) : nil
+        let frame = HandFrame(time: ProcessInfo.processInfo.systemUptime, aspect: aspect, hands: hands, face: face)
         DispatchQueue.main.async { [weak self] in self?.onFrame?(frame) }
+    }
+}
+
+extension CameraPipeline {
+    /// The largest face's nose and eye centres, in OSB coordinates (x in 0...aspect, y up, both in
+    /// image heights). Each is the mean of Vision's outline points for that region, which lines up
+    /// with the MediaPipe points the model was trained on (see `training/asl/build_notebook.py`).
+    static func facePoints(_ faces: [VNFaceObservation], imageSize: CGSize) -> FacePoints? {
+        guard let face = faces.max(by: { $0.boundingBox.width < $1.boundingBox.width }),
+              let lm = face.landmarks,
+              let nose = centre(lm.nose, imageSize), let left = centre(lm.leftEye, imageSize),
+              let right = centre(lm.rightEye, imageSize)
+        else { return nil }
+        return FacePoints(nose: nose, leftEye: left, rightEye: right)
+    }
+
+    private static func centre(_ region: VNFaceLandmarkRegion2D?, _ size: CGSize) -> CGPoint? {
+        guard let pts = region?.pointsInImage(imageSize: size), !pts.isEmpty, size.height > 0 else { return nil }
+        let sum = pts.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+        let n = CGFloat(pts.count)
+        // Vision image points have a bottom-left origin, like OSB; divide by height for OSB units.
+        return CGPoint(x: sum.x / n / size.height, y: sum.y / n / size.height)
     }
 }
 

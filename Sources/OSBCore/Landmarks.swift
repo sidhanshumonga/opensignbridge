@@ -44,6 +44,28 @@ public struct HandPose: Codable, Sendable, Equatable {
     }
 }
 
+/// Where the signer's face is: the reference for *where* a sign is made (chin, forehead, cheek).
+///
+/// Same coordinates as `HandPose`. `nose` is the centre of the lower nose and each eye the centre
+/// of its outline; which eye is which doesn't matter to anything that reads these.
+public struct FacePoints: Codable, Sendable, Equatable {
+    public var nose: CGPoint
+    public var leftEye: CGPoint
+    public var rightEye: CGPoint
+
+    public init(nose: CGPoint, leftEye: CGPoint, rightEye: CGPoint) {
+        self.nose = nose
+        self.leftEye = leftEye
+        self.rightEye = rightEye
+    }
+
+    /// Distance between the eye centres: the face's size reference. nil if the eyes coincide.
+    public var eyeWidth: CGFloat? {
+        let d = leftEye.distance(to: rightEye)
+        return d > 1e-4 ? d : nil
+    }
+}
+
 /// Every hand seen in one camera frame.
 public struct HandFrame: Codable, Sendable, Equatable {
     /// Seconds on a monotonic clock (`ProcessInfo.systemUptime` in the app).
@@ -51,11 +73,14 @@ public struct HandFrame: Codable, Sendable, Equatable {
     /// Image width / height. Hand x-coordinates run 0...aspect.
     public var aspect: CGFloat
     public var hands: [HandPose]
+    /// The signer's face, when face tracking is on and a face was found. Older recordings have none.
+    public var face: FacePoints?
 
-    public init(time: TimeInterval, aspect: CGFloat = 16.0 / 9.0, hands: [HandPose]) {
+    public init(time: TimeInterval, aspect: CGFloat = 16.0 / 9.0, hands: [HandPose], face: FacePoints? = nil) {
         self.time = time
         self.aspect = aspect
         self.hands = hands
+        self.face = face
     }
 
     /// Hands with a detected wrist, left to right in the image.

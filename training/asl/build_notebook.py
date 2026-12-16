@@ -425,9 +425,10 @@ rng = np.random.default_rng(1)
 vec = []
 model.eval().cpu()
 for i in rng.choice(va_idx.cpu().numpy(), size=min(16, len(va_idx)), replace=False):
+    # Round first, so the stored features are exactly those of the stored (6-decimal) inputs.
     r = resample_indices(LENS[i])
-    raw = RAW[i, :LENS[i]].astype(np.float64)[r]
-    faces = [None if np.isnan(f).any() else f for f in FACE[i, :LENS[i]].astype(np.float64)[r]]
+    raw = np.round(RAW[i, :LENS[i]].astype(np.float64)[r], 6)
+    faces = [None if np.isnan(f).any() else f for f in np.round(FACE[i, :LENS[i]].astype(np.float64)[r], 6)]
     frames = [[h for h in f if hand_present(h)] for f in raw]
     feats = sample_features(frames, faces)
     with torch.no_grad():

@@ -1,7 +1,8 @@
 """OSB ASL model input features: the single source of truth.
 
 This file is pasted verbatim into the Kaggle notebook, and Sources/OSBCore/ASLFeatures.swift
-is a line-for-line port. Change all three together, and regenerate the test vectors.
+is a line-for-line port. Change all three together, then regenerate the Swift fixture
+(python3 training/asl/make_swift_fixture.py) and the test vectors (a new Kaggle run).
 
 Coordinates are OSB's: x in 0...aspect (height-normalised), y in 0...1 from the BOTTOM.
 Joint order (21 points): wrist, thumb CMC/MCP/IP/TIP, index MCP/PIP/DIP/TIP, middle ..., ring ...,
