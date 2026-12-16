@@ -33,6 +33,17 @@ struct VocabularyView: View {
                 ToolbarItem {
                     Button { selection = model.addEntry() } label: { Label("Add sign", systemImage: "plus") }
                 }
+                // Also on the intro page, but the window opens on a sign, so keep it reachable here.
+                ToolbarItem {
+                    Button {
+                        model.adopt(.asl)
+                        selection = nil   // show the intro, which explains the built-in signs
+                    } label: {
+                        Label(model.vocabulary.language == SignLanguagePack.asl.id ? "Add missing ASL signs" : "Add ASL signs",
+                              systemImage: "text.badge.plus")
+                    }
+                    .help("Add the American Sign Language starter signs. Your own signs and recordings are kept.")
+                }
             }
             .safeAreaInset(edge: .bottom) { evaluationPanel }
         } detail: {

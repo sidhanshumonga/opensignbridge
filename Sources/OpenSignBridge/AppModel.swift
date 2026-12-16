@@ -312,7 +312,10 @@ final class AppModel: ObservableObject {
 
     func adopt(_ pack: SignLanguagePack) {
         let added = vocabulary.adopt(pack)
-        post("Added \(added) \(pack.name) signs. Record each one to use it.", .success)
+        // rebuildRecognizer() has run (vocabulary didSet), so modelLabels reflects the new pack.
+        let builtIn = modelLabels.count
+        post("Added \(added) \(pack.name) signs. "
+             + (builtIn > 0 ? "\(builtIn) work now (marked built-in); record the rest." : "Record each one to use it."), .success)
     }
 
     private func deliver(_ p: PendingUtterance) {
