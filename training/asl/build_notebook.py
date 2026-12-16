@@ -48,9 +48,27 @@ VAL_PARTICIPANTS = 2   # whole signers held out, so the score reflects new signe
 
 import os, sys, json, math, time, random, subprocess, zipfile, shutil
 import numpy as np, pandas as pd
-DATA = '/kaggle/input/asl-signs'
 OUT = '/kaggle/working'
-assert os.path.exists(f'{DATA}/train.csv'), 'Attach the asl-signs competition data (Add Input → Competitions → asl-signs).'
+
+def find_data(root='/kaggle/input'):
+    # Kaggle mounts competition data at different depths depending on the
+    # notebook version, e.g. /kaggle/input/asl-signs or
+    # /kaggle/input/competitions/asl-signs. Look for the folder holding both files.
+    for here, dirs, files in os.walk(root):
+        if 'train.csv' in files and 'sign_to_prediction_index_map.json' in files:
+            return here
+        if here.count(os.sep) - root.count(os.sep) >= 3:
+            dirs[:] = []   # the data never sits deeper; don't walk 94k parquet files
+    return None
+
+DATA = find_data()
+if DATA is None:
+    attached = sorted(os.listdir('/kaggle/input')) if os.path.isdir('/kaggle/input') else []
+    raise SystemExit(
+        'The asl-signs competition data is not attached to this notebook.\n'
+        'In the right-hand panel: Input → Add Input → Competitions → search "asl-signs" → Add.\n'
+        f'Currently attached under /kaggle/input: {attached or "nothing"}')
+print('Data found at', DATA)
 random.seed(SEED); np.random.seed(SEED)
 """)
 
