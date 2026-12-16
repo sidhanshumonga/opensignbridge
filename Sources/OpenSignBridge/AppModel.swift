@@ -131,7 +131,9 @@ final class AppModel: ObservableObject {
             try? targetStore.save(loaded)
 
             let savedMode = SegmentationMode(rawValue: d.string(forKey: "mode") ?? "") ?? .presence
-            let savedZone = d.object(forKey: "zoneMinY") as? Double ?? 0.2
+            // Low by default: on a laptop the camera frames the face, so signs at chest height sit
+            // near the bottom of the image, and resting hands are usually out of view anyway.
+            let savedZone = d.object(forKey: "zoneMinY") as? Double ?? 0.15
             targetID = d.string(forKey: "targetID") ?? TargetConfig.dryRunTarget.id
             mode = savedMode
             autoSend = d.bool(forKey: "autoSend")

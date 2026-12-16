@@ -44,7 +44,12 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     func start() throws {
         if !configured { try configure() }
         queue.async { [session] in
-            if !session.isRunning { session.startRunning() }
+            if !session.isRunning {
+                session.startRunning()
+                // Only after startRunning: starting applies the session preset, which replaces any
+                // format chosen earlier and leaves the camera at 16:9.
+                if let device = (session.inputs.first as? AVCaptureDeviceInput)?.device { Self.preferTallestView(device) }
+            }
         }
     }
 
@@ -62,7 +67,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         let input = try AVCaptureDeviceInput(device: device)
         guard session.canAddInput(input) else { throw CameraError.cannotAdd }
         session.addInput(input)
-        if !Self.preferTallestView(device), session.canSetSessionPreset(.hd1280x720) {
+        if Self.tallestFormat(device) == nil, session.canSetSessionPreset(.hd1280x720) {
             session.sessionPreset = .hd1280x720
         }
 
@@ -109,18 +114,22 @@ extension CameraPipeline {
     /// Laptop cameras default to 16:9, which crops the sensor's top and bottom and cuts off hands
     /// at chest height. Use the camera's 4:3 format instead when it has one (at least 960 wide,
     /// 30 fps); otherwise keep the 720p preset.
-    @discardableResult
-    static func preferTallestView(_ device: AVCaptureDevice) -> Bool {
+    static func tallestFormat(_ device: AVCaptureDevice) -> AVCaptureDevice.Format? {
         let candidates = device.formats.filter { f in
             let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             let aspect = Double(d.width) / Double(max(1, d.height))
             return abs(aspect - 4.0 / 3.0) < 0.02 && d.width >= 960 && d.width <= 2000
                 && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
         }
-        guard let best = candidates.max(by: {
+        return candidates.max(by: {
             CMVideoFormatDescriptionGetDimensions($0.formatDescription).width
                 < CMVideoFormatDescriptionGetDimensions($1.formatDescription).width
-        }) else { return false }
+        })
+    }
+
+    @discardableResult
+    static func preferTallestView(_ device: AVCaptureDevice) -> Bool {
+        guard let best = tallestFormat(device) else { return false }
         do {
             try device.lockForConfiguration()
             device.activeFormat = best
