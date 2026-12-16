@@ -20,6 +20,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/OpenSignBridge"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # The pretrained ASL model; the app compiles it on first launch.
 if [[ -d Models/OSB-ASL.mlpackage ]]; then cp -R Models/OSB-ASL.mlpackage "$APP/Contents/Resources/"; fi
 

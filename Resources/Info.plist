@@ -8,6 +8,8 @@
 	<string>OpenSignBridge</string>
 	<key>CFBundleDisplayName</key>
 	<string>OpenSignBridge</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleExecutable</key>
 	<string>OpenSignBridge</string>
 	<key>CFBundlePackageType</key>

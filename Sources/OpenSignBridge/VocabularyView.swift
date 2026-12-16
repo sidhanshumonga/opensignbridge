@@ -37,7 +37,7 @@ struct VocabularyView: View {
             .safeAreaInset(edge: .bottom) { evaluationPanel }
         } detail: {
             if let id = selection, let i = model.vocabulary.entries.firstIndex(where: { $0.id == id }) {
-                EntryDetail(index: i, onDelete: { selection = nil })
+                EntryDetail(id: id, snapshot: model.vocabulary.entries[i], onDelete: { selection = nil })
             } else {
                 intro
             }
@@ -134,10 +134,19 @@ private struct SampleBadge: View {
 
 private struct EntryDetail: View {
     @EnvironmentObject var model: AppModel
-    let index: Int
+    // Look the entry up by id every time: after "Delete this sign" SwiftUI can still read this
+    // view's bindings once, and a stored array index would then point past the end (a crash).
+    let id: VocabularyEntry.ID
+    /// Shown for that last read, after the entry is gone.
+    let snapshot: VocabularyEntry
     let onDelete: () -> Void
 
-    private var entry: VocabularyEntry { model.vocabulary.entries[index] }
+    private var entry: VocabularyEntry { model.vocabulary.entries.first { $0.id == id } ?? snapshot }
+
+    private func update(_ change: (inout VocabularyEntry) -> Void) {
+        guard let i = model.vocabulary.entries.firstIndex(where: { $0.id == id }) else { return }
+        change(&model.vocabulary.entries[i])
+    }
     private var isRecordingThis: Bool { model.recordingLabel == entry.label }
 
     var body: some View {
@@ -146,7 +155,7 @@ private struct EntryDetail: View {
                 Form {
                     TextField("Label (your gloss)", text: Binding(
                         get: { entry.label },
-                        set: { model.vocabulary.entries[index].label = $0.uppercased().replacingOccurrences(of: " ", with: "-") }
+                        set: { v in update { $0.label = v.uppercased().replacingOccurrences(of: " ", with: "-") } }
                     ))
                     .disabled(entry.isControl)
                     if entry.isControl {
@@ -159,7 +168,7 @@ private struct EntryDetail: View {
                     } else {
                         TextField(model.compose == .sentence ? "Means" : "Sends", text: Binding(
                             get: { entry.prompt },
-                            set: { model.vocabulary.entries[index].prompt = $0 }
+                            set: { v in update { $0.prompt = v } }
                         ), axis: .vertical)
                         if let pack = SignLanguagePack.pack(id: model.vocabulary.language), let url = pack.lookup(entry.label) {
                             Link("Look up \(entry.label) (\(pack.name))", destination: url).font(.caption)
@@ -203,7 +212,7 @@ private struct EntryDetail: View {
                         Text("· \(s.frames.count) frames, \(duration(s), specifier: "%.1f") s").foregroundStyle(.secondary)
                         Spacer()
                         Button(role: .destructive) {
-                            model.vocabulary.entries[index].samples.removeAll { $0.id == s.id }
+                            update { $0.samples.removeAll { $0.id == s.id } }
                         } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless)
                     }
@@ -213,7 +222,7 @@ private struct EntryDetail: View {
                     Divider()
                     Button("Delete this sign", role: .destructive) {
                         onDelete()
-                        model.vocabulary.entries.remove(at: index)
+                        model.vocabulary.entries.removeAll { $0.id == id }
                     }
                 }
             }
