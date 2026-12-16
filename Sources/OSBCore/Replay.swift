@@ -167,8 +167,11 @@ public enum ReplayRunner {
         }
     }
 
-    public static func run(_ session: ReplaySession, tickInterval: TimeInterval = 0.1) -> ReplayResult {
+    /// `recognizer` replaces the session's own (its recorded templates), e.g. to probe a model.
+    public static func run(_ session: ReplaySession, tickInterval: TimeInterval = 0.1,
+                           recognizer: SignRecognizer? = nil) -> ReplayResult {
         let engine = makeEngine(for: session)
+        if let recognizer { engine.recognizer = recognizer }
         enum Step { case frame(HandFrame), input(TimedInput) }
         // Inputs sort before frames at the same timestamp (a key press lands before the next frame).
         let steps: [(TimeInterval, Int, Step)] =

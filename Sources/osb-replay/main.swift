@@ -6,6 +6,8 @@ import OSBCore
 //   swift run osb-replay session.json             timed transcript
 //   swift run osb-replay session.json --untimed   without timestamps
 //   swift run osb-replay session.json --expect expected.txt   exit 1 if the transcript differs
+//   swift run osb-replay session.json --model Models/OSB-ASL.mlpackage
+//        recognize with the pretrained ASL model only, printing its top guesses for every sign
 
 func fail(_ message: String, code: Int32 = 2) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -14,17 +16,22 @@ func fail(_ message: String, code: Int32 = 2) -> Never {
 
 let args = Array(CommandLine.arguments.dropFirst())
 if args.isEmpty || args.contains("-h") || args.contains("--help") {
-    print("usage: osb-replay <session.json> [--untimed] [--expect <expected.txt>]")
+    print("usage: osb-replay <session.json> [--untimed] [--expect <expected.txt>] [--model <OSB-ASL.mlpackage>]")
     exit(args.isEmpty ? 2 : 0)
 }
 
 var sessionPath: String?
 var expectPath: String?
 var untimed = false
+var modelPath: String?
 var i = 0
 while i < args.count {
     switch args[i] {
     case "--untimed": untimed = true
+    case "--model":
+        i += 1
+        guard i < args.count else { fail("--model needs a path") }
+        modelPath = args[i]
     case "--expect":
         i += 1
         guard i < args.count else { fail("--expect needs a file") }
@@ -44,7 +51,39 @@ do {
     fail("couldn't read \(sessionPath): \(error.localizedDescription)")
 }
 
-let result = ReplayRunner.run(session)
+/// Passes each sign to the model recognizer, printing what the model saw and guessed.
+final class ModelProbe: SignRecognizer {
+    let inner: ASLModelRecognizer
+    init(_ inner: ASLModelRecognizer) { self.inner = inner }
+    func recognize(_ frames: [HandFrame]) -> Recognition? {
+        let t0 = frames.first?.time ?? 0, t1 = frames.last?.time ?? 0
+        let withHand = frames.filter { !$0.hands.isEmpty }.count, withFace = frames.filter { $0.face != nil }.count
+        var line = String(format: "  sign %.2f–%.2fs: %d frames, %d with a hand, %d with a face", t0, t1, frames.count, withHand, withFace)
+        if let ranked = inner.model.classify(frames) {
+            line += "\n    top: " + ranked.prefix(5).map { String(format: "%@ %.2f", $0.sign, $0.probability) }.joined(separator: ", ")
+            let pack = ranked.enumerated().filter { ASLModel.packGlosses[$0.element.sign] != nil }.prefix(3)
+            line += "\n    pack words: " + pack.map { String(format: "%@ #%d %.2f", $0.element.sign, $0.offset + 1, $0.element.probability) }.joined(separator: ", ")
+        } else {
+            line += "\n    too few frames with a hand"
+        }
+        FileHandle.standardError.write(Data((line + "\n").utf8))
+        return inner.recognize(frames)
+    }
+}
+
+var probe: SignRecognizer?
+if let modelPath {
+    do {
+        let model = try await ASLModel.load(from: URL(fileURLWithPath: modelPath))
+        var vocab = session.vocabulary
+        vocab.adopt(.asl)
+        probe = ModelProbe(ASLModelRecognizer(model: model, vocabulary: vocab))
+    } catch {
+        fail("couldn't load \(modelPath): \(error.localizedDescription)")
+    }
+}
+
+let result = ReplayRunner.run(session, recognizer: probe)
 let lines = untimed ? result.untimedTranscript : result.transcript
 
 FileHandle.standardError.write(Data("""
