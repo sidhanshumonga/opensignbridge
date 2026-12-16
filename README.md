@@ -1,90 +1,77 @@
-# OpenSignBridge
+<div align="center">
 
-**Sign to your Mac's AI agents.** OpenSignBridge (OSB) is an open-source macOS menu-bar app. It recognizes signs *you* have recorded and sends the matching text to whatever you're working in: a chat box, an AI agent's input, any text field. Everything runs on your Mac.
+# ✋ OpenSignBridge
 
-> **Status: v0.1, early.** The pipeline works end to end and is covered by unit, regression and app-level tests. **Deaf signers haven't tested it yet**, and that's the most important next step. If you sign, [your feedback is the most valuable contribution](CONTRIBUTING.md#1-try-it-and-tell-us-whats-wrong).
+### Sign to your Mac's AI agents.
+
+An open-source macOS menu-bar app that turns sign language into text for the apps and AI agents you already use. Recognition runs entirely on your Mac.
+
+[![CI](https://github.com/sidhanshumonga/opensignbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/sidhanshumonga/opensignbridge/actions/workflows/ci.yml)
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)
+![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
+![On-device](https://img.shields.io/badge/runs-on--device-2ea44f)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Quick start](#-quick-start) · [How it works](#-how-it-works) · [Safety](#-safety) · [Roadmap: ASL](#-roadmap) · [Contributing](CONTRIBUTING.md)
+
+</div>
 
 ---
 
-## Contents
+> [!IMPORTANT]
+> **Early software (v0.1).** The pipeline works end to end and is covered by unit, regression and app-level tests, but **Deaf signers haven't tested it yet**. That's the most important next step. If you sign, [your feedback is the most valuable contribution](CONTRIBUTING.md#1-try-it-and-tell-us-whats-wrong).
 
-- [What it is, and what it isn't](#what-it-is-and-what-it-isnt)
-- [How it works](#how-it-works)
-- [Safety](#safety)
-- [Install](#install)
-- [Quick start](#quick-start)
-- [Using it](#using-it)
-- [Privacy](#privacy)
-- [Testing](#testing)
-- [Project layout](#project-layout)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [License](#license)
+## Why
 
-## What it is, and what it isn't
+AI agents can now operate a computer for you, but almost all of them are driven by typing or by voice. For many Deaf people, a sign language is their first language. OpenSignBridge lets you sign a request, see exactly what will be sent, confirm it, and stop the agent with a hand gesture at any moment.
 
-**It is a personal command vocabulary.** You record each sign 3–5 times and pick the English text it sends:
+## See it work
 
-| Your sign | Sends |
-|---|---|
-| `SCROLL-DOWN` | "Scroll down." |
-| `SUMMARIZE` | "Summarize what's on my screen." |
-| `UNDO` | "Undo that last action." |
+1. Raise your hands and sign **OPEN**, then **CALCULATOR**.
+2. A floating panel shows the pending message: *"Open calculator."*, rewritten into natural English on your Mac if Apple Intelligence is on.
+3. Sign **CONFIRM** (or press ⌃⌥Return). OSB brings up your agent, types the request and sends it.
+4. Changed your mind mid-task? Raise **both open hands** and hold them still. The agent stops.
 
-You choose the signs, in your own sign language and dialect. OSB ships no "correct" sign for anything.
-
-**It is not sign-language translation.** OSB sees hand landmarks only, not facial expressions or head movement, which carry much of the grammar in ASL, BSL, ISL and other sign languages. It handles tens of distinct command signs well. It does not handle continuous, open-ended signing. A cloud recognizer for continuous signing is on the [roadmap](#roadmap), behind the same interface.
-
-## How it works
-
-```
-Camera ─► Apple Vision hand pose ─► hand landmarks (21 joints × 2 hands, per frame)
-                                         │
-              ┌──────────────────────────┼─────────────────────────────┐
-              ▼                          ▼                             ▼
-     Stop detector             Segmenter                         Frame buffer
-     both open hands held      hands rise into the zone → start
-     high and still → STOP     hands rest for 1 s → end
-                                         │
-                                         ▼
-                        Recognizer: DTW nearest-neighbour against
-                        your recorded samples; rejects weak or ambiguous matches
-                                         │
-                                         ▼
-                        Confirmation gate: one pending message.
-                        Send = CONFIRM sign / ⌃⌥Return / HUD button
-                                         │
-                                         ▼
-                        Target: focus checked, then text inserted
-                        (Accessibility API, clipboard paste as fallback)
-```
-
-All the logic between the camera and the keystrokes lives in `OSBCore`, a library with no UI and no camera code. That's what lets it be tested deterministically from recorded sessions.
-
-## Safety
-
-An app that types into other apps, and drives AI agents that act on your computer, has to fail safe.
+## ✨ Features
 
 | | |
 |---|---|
-| **Nothing sends on its own** | A recognized sign becomes a pending message in a floating HUD. You send it by signing `CONFIRM`, pressing ⌃⌥Return or clicking Send. Auto-send is opt-in and its countdown can't be shorter than **2 seconds**. |
-| **Emergency stop** | Press ⌃⌥Esc, or raise **both open hands high and hold them still for 0.6 s**. Either one drops the pending message and the sign in progress. It then sends the target's stop keys, but **only if that target app is in front**. |
-| **No false stops from normal signing** | A single open palm isn't the stop: the flat/5 handshape appears in many everyday signs (HELLO, FINE, MOTHER…). Regression tests check that one palm, two hands moving in normal signing space, and raised fists never trigger it. |
-| **No blind typing** | OSB types only after confirming that the target app is focused and that a text field has focus. Otherwise it shows an error and types nothing. |
-| **Clipboard** | When OSB has to paste, it saves your clipboard and restores it afterwards. Its own entry is marked transient so clipboard managers skip it. |
-| **Typing hands are ignored** | Signing only counts above an adjustable line in the frame. Hands on the keyboard sit below it. |
+| 🧠 **Learns your signs** | Record a sign 3–5 times and OSB recognizes it. Any sign language, any dialect, your own way of signing. |
+| 🇺🇸 **ASL language pack** | About 45 starter ASL glosses for directing a computer (OPEN, SEARCH, EMAIL, TOMORROW, WHAT…), each with a dictionary link. |
+| 📝 **Sentences** | Sign several words in a row to build one request. `DELETE-LAST` fixes a mistake; `CONFIRM` sends. |
+| ✍️ **Natural English, on-device** | Apple's on-device model rewrites ASL word order into normal English. You always see and confirm the final text. |
+| 🤖 **Works with agents** | Built-in target for **Skydive** (ChatGPT's computer-use agent), plus any focused text field. Add your own in a JSON file. |
+| 🛑 **Hands-up emergency stop** | Both open hands held high, or ⌃⌥Esc. Tuned so that ordinary signing doesn't trigger it. |
+| 🔒 **Private by design** | Camera frames never leave your Mac or touch the disk. No network access, no telemetry. |
 
-## Install
+## 🚀 Quick start
 
-Requirements: macOS 26 or later; Xcode 26 or later to build. There are no prebuilt releases yet.
+**Requirements:** macOS 26 or later and Xcode 26 or later. There are no prebuilt releases yet.
 
 ```bash
-git clone <this repository>
+git clone https://github.com/sidhanshumonga/opensignbridge.git
 cd opensignbridge
 scripts/build-app.sh
 open build/OpenSignBridge.app
 ```
 
-`build-app.sh` signs ad-hoc, with the app's identity pinned to its bundle ID so the Camera and Accessibility permissions survive rebuilds. If you granted a permission to a build made before this change and it doesn't take effect, reset it with `tccutil reset Accessibility org.opensignbridge.OpenSignBridge` and grant it again. To sign with a real identity:
+1. Switch OSB **on** in its window (or from the ✋ menu-bar icon). macOS asks for camera access.
+2. Leave **Send to** on **Dry run** while you set up, so nothing gets typed anywhere.
+3. Open **Vocabulary & recording…**. Add the **ASL starter signs** or your own. Pick a sign, press **Record sample**, sign it once, and rest your hands. Do this 3–5 times per sign.
+4. Record **CONFIRM** and **CANCEL** too, so you can send or drop a message without the keyboard.
+5. Press **Check vocabulary** to find signs that are too alike.
+6. Sign something and watch the panel. When you're happy with it, pick a real target and grant Accessibility when asked.
+
+<details>
+<summary><b>Signing, permissions and building details</b></summary>
+
+`build-app.sh` signs ad-hoc, with the app's identity pinned to its bundle ID, so the Camera and Accessibility permissions survive rebuilds. If a permission granted to an older build doesn't take effect, reset it and grant it again:
+
+```bash
+tccutil reset Accessibility org.opensignbridge.OpenSignBridge
+```
+
+To sign with a real identity:
 
 ```bash
 SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/build-app.sh
@@ -92,16 +79,42 @@ SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/build-app.s
 
 OSB is distributed outside the Mac App Store on purpose: typing into other apps through Accessibility is incompatible with the App Sandbox.
 
-## Quick start
+</details>
 
-1. Click the ✋ icon in the menu bar and switch OSB **on**. macOS asks for camera access.
-2. Leave the target set to **Dry run (HUD only)**. Nothing gets typed anywhere while you set up.
-3. Open **Vocabulary & recording…**. Pick a sign, set the text it sends, press **Record sample**, raise your hands, sign it once, and rest your hands. Do this 3–5 times per sign.
-4. Record **CONFIRM** and **CANCEL** too. They send or drop the pending message without the keyboard.
-5. Press **Check vocabulary**. It tells you if two of your signs are too alike for the matcher.
-6. Sign a command and watch the HUD. When you're happy with it, switch the target to a real one and grant Accessibility when asked.
+## 🧩 How it works
 
-## Using it
+```mermaid
+flowchart TD
+    A[Camera] --> B[Apple Vision hand pose<br/>21 joints × 2 hands per frame]
+    B --> S{Stop detector<br/>both open hands held high}
+    B --> C[Segmenter<br/>hands rise into the zone → sign starts<br/>hands rest for 1 s → sign ends]
+    S -- stop --> X[Emergency stop<br/>drop pending message, stop the agent]
+    C --> D[Recognizer<br/>time-warped match against your samples<br/>rejects weak or ambiguous matches]
+    D --> E[Confirmation gate<br/>one pending message, word by word in sentence mode]
+    E -. optional .-> R[On-device rewrite<br/>glosses → natural English]
+    R -.-> E
+    E -- CONFIRM sign / ⌃⌥Return / Send --> F[Target<br/>focus checked, then text typed and sent]
+```
+
+All the logic between the camera and the keystrokes lives in `OSBCore`, a library with no UI and no camera code. That's what lets every behaviour be tested deterministically by replaying recorded sessions.
+
+**What it isn't (yet):** sign-language translation. OSB sees hand landmarks only, not the facial expressions and head movement that carry much of the grammar in ASL, BSL, ISL and other sign languages. It handles tens of distinct signs and short sentences well, not open-ended conversational signing. See the [roadmap](#-roadmap).
+
+## 🛡 Safety
+
+An app that types into other apps, and drives AI agents that act on your computer, has to fail safe.
+
+| | |
+|---|---|
+| **Nothing sends on its own** | A recognized sign becomes a pending message in a floating panel. You send it by signing `CONFIRM`, pressing ⌃⌥Return or clicking Send. Auto-send is opt-in and its countdown can't be shorter than **2 seconds**. |
+| **Emergency stop** | Press ⌃⌥Esc, or raise **both open hands high and hold them still for 0.6 s**. Either one drops the pending message and the sign in progress, then stops the agent (for Skydive, by pressing its own Stop button). |
+| **No false stops from normal signing** | A single open palm isn't the stop: the flat/5 handshape appears in many everyday signs (HELLO, FINE, MOTHER…). Regression tests check that one palm, two hands moving in normal signing space, and raised fists never trigger it. |
+| **No blind typing** | OSB checks that the target app is in front and its text box has focus before typing, and checks that the text arrived before pressing Return. Otherwise it types nothing and tells you why. |
+| **What you see is what's sent** | The on-device English rewrite only changes the text shown for confirmation. A rewrite that arrives after you've signed more is thrown away. |
+| **Clipboard** | When OSB has to paste, it saves your clipboard and restores it afterwards. Its own entry is marked transient so clipboard managers skip it. |
+| **Typing hands are ignored** | Signing only counts above an adjustable line in the frame. Hands on the keyboard sit below it. |
+
+## 🙌 Using it
 
 ### Shortcuts
 
@@ -112,22 +125,20 @@ OSB is distributed outside the Mac App Store on purpose: typing into other apps 
 | ⌃⌥Delete | Cancel the pending message |
 | ⌃⌥Space | Start or end a sign (push-to-sign mode) |
 
-### Segmentation
-
-- **Hands in zone** (default): a sign starts when a hand rises above the signing-zone line and ends after your hands rest for 1 s. A shorter pause mid-sign doesn't split it. Move the line with the slider in the menu.
-- **Push-to-sign**: press ⌃⌥Space, sign, then press ⌃⌥Space again. Pick this if your hands move a lot at your desk.
-
 ### Sign languages and sentences
 
-There's no universal sign language, so OSB supports specific ones through **language packs**. The first is **American Sign Language (ASL)**: in the Vocabulary window, choose *Add American Sign Language (ASL) starter signs* to get about 45 common glosses (OPEN, SEARCH, EMAIL, TOMORROW, WHAT…) with their English meanings and a *Look up* link for each.
-
-A pack doesn't include a trained model yet: you still record each sign yourself (3–5 times), ideally as a fluent signer. A pretrained ASL recognizer is the next step on the roadmap.
+There's no universal sign language, so OSB supports specific ones through **language packs**. The first is **American Sign Language (ASL)**. In the Vocabulary window, choose *Add American Sign Language (ASL) starter signs* to get about 45 common glosses with their English meanings and a *Look up* link for each. For now you still record each sign yourself (3–5 times); a pretrained ASL model is [next](#-roadmap).
 
 Set **Each sign → Adds a word** to build sentences:
 
 - Every sign adds a word to the pending message, shown word by word (`OPEN CALCULATOR` → "Open calculator.").
-- **DELETE-LAST** removes the last sign; **CANCEL** drops the sentence; **CONFIRM** sends it.
-- With *Rewrite into natural English* on, Apple's on-device model (Apple Intelligence, macOS 26+) rewrites the glosses into normal English: ASL word order differs from English. Nothing leaves your Mac. The rewrite only changes what's shown, so you always confirm exactly the text that gets sent; if Apple Intelligence is off or unavailable, the word-by-word reading is used.
+- **DELETE-LAST** removes the last sign, **CANCEL** drops the sentence, and **CONFIRM** sends it.
+- With *Rewrite into natural English* on, Apple's on-device model (Apple Intelligence, macOS 26+) rewrites the glosses into normal English, because ASL word order differs from English. Nothing leaves your Mac. If Apple Intelligence is off or unavailable, the word-by-word reading is used.
+
+### Segmentation
+
+- **Hands in zone** (default): a sign starts when a hand rises above the signing-zone line and ends after your hands rest for 1 s. A shorter pause mid-sign doesn't split it. Move the line with the slider.
+- **Push-to-sign**: press ⌃⌥Space, sign, then press ⌃⌥Space again. Pick this if your hands move a lot at your desk.
 
 ### Targets
 
@@ -135,13 +146,14 @@ Targets are defined in `~/Library/Application Support/OpenSignBridge/targets.jso
 
 | Preset | Behaviour |
 |---|---|
-| Dry run | Shows the message in the HUD only |
+| Dry run | Shows the message in the panel only |
+| **Skydive (ChatGPT agent)** | Opens Skydive if it isn't running, shows its composer, mutes the microphone if it's listening, types the request and presses Return. Stop presses Skydive's own Stop button. Checked against ChatGPT 26.1212 |
+| ChatGPT window | Types into ChatGPT's main window when it's in front, then presses Return |
 | Focused text field | Inserts at the caret in the front app |
 | Focused text field + Return | Inserts, then presses Return. Works for most chat-style agent inputs |
-| Skydive (ChatGPT agent) | App `com.openai.sky.dive`. Opens Skydive if it isn't running, shows its composer (Session › Show Composer), mutes the microphone if it's listening, types the text and presses Return. Stop presses Skydive's own Stop button. Checked against ChatGPT 26.1212 |
-| ChatGPT window | App `com.openai.codex`. Types into ChatGPT's main window when it's in front, then presses Return |
 
-A target entry looks like this:
+<details>
+<summary><b>Writing your own target</b></summary>
 
 ```json
 {
@@ -156,24 +168,49 @@ A target entry looks like this:
 }
 ```
 
-Key codes are macOS virtual key codes (53 Esc, 36 Return, 49 Space). For apps opened by double-tapping a modifier, use `"invokeDoubleTap": "command"` (or `option`, `control`, `shift`) instead of `invoke`. If you verify a preset for an app, please [contribute it](CONTRIBUTING.md#adding-a-target-preset).
+Key codes are macOS virtual key codes (53 Esc, 36 Return, 49 Space). For apps opened by double-tapping a modifier, use `"invokeDoubleTap": "command"` (or `option`, `control`, `shift`) instead of `invoke`.
 
-## Privacy
+For apps whose input box can be found through Accessibility, `directInput` types straight into it, `pressBeforeTyping` presses buttons first (by title), `stopButtonTitle` names a button to press for emergency stop, and `launchIfNeeded` opens the app. The Skydive preset in [`Targets.swift`](Sources/OSBCore/Injection/Targets.swift) uses all four.
+
+If you verify a preset for an app, please [contribute it](CONTRIBUTING.md#adding-a-target-preset).
+
+</details>
+
+## 🔒 Privacy
 
 - **Video stays on your Mac.** Frames go to Apple Vision and are discarded straight away. OSB never writes video to disk.
-- **What's stored:** your vocabulary (labels, text, and hand-joint coordinates for each sample), in `~/Library/Application Support/OpenSignBridge/`.
-- **No network access.** OSB has no telemetry, analytics or update checks.
-- **Debug sessions** (menu › Capture debug session) contain hand-joint coordinates, your inputs and your vocabulary. They contain no images. They're saved locally and shared only if you attach one to an issue.
+- **What's stored:** your vocabulary (labels, text, and hand-joint coordinates for each sample) in `~/Library/Application Support/OpenSignBridge/`.
+- **No network access.** No telemetry, analytics or update checks. The English rewrite uses Apple's on-device model.
+- **Debug sessions** (menu › Capture debug session) contain hand-joint coordinates, your inputs and your vocabulary, never images. They're saved locally and shared only if you attach one to an issue.
 
-## Testing
+## 🗺 Roadmap
 
-OSB has four layers of tests. See [CONTRIBUTING.md](CONTRIBUTING.md#testing) for details.
+### Now: American Sign Language
+
+ASL comes first: it has the most open data and research behind it.
+
+- [x] ASL starter vocabulary with dictionary links
+- [x] Sentence mode, with `DELETE-LAST` and `CONFIRM`
+- [x] On-device rewrite of ASL glosses into natural English
+- [ ] **Pretrained ASL recognizer**, so common signs work without recording them first. It's trained on hand landmarks from Google's [Isolated Sign Language Recognition](https://www.kaggle.com/competitions/asl-signs) dataset (250 signs, recorded by Deaf signers, CC BY 4.0) and runs on-device with Core ML. The training notebook is in [`training/asl`](training/asl). *In progress.*
+- [ ] ASL fingerspelling, for names and words outside the vocabulary
+- [ ] Face and upper-body landmarks, for the facial grammar and signing space that hands alone miss
+- [ ] Testing with Deaf ASL signers, and adjusting to what they find
+
+### Later
+
+- [ ] More sign languages through language packs (Indian Sign Language and British Sign Language are the most requested), built with Deaf partners for each
+- [ ] Continuous signing, beyond individual signs and short sentences
+- [ ] More verified agent presets
+- [ ] Signed, notarized releases
+
+## 🧪 Testing
 
 | Layer | What it covers | Command |
 |---|---|---|
-| Unit | Hand shape, segmentation, stop gesture, DTW, recognizer, confirmation gate, engine | `swift test` |
-| Regression | 18 scripted sessions replayed from frozen fixtures and compared with golden transcripts, plus required/forbidden-event checks | `swift test --filter Regression` |
-| App E2E | The packaged `.app` replays fixtures in real time through its real model, timers, HUD and dry-run delivery. Its event stream must match the core engine | `scripts/e2e-app.sh` |
+| Unit | Hand shape, segmentation, stop gesture, DTW, recognizer, confirmation gate, sentences, language packs, delivery safety | `swift test` |
+| Regression | 20 scripted sessions replayed from frozen fixtures and compared with golden transcripts, plus required/forbidden-event checks | `swift test --filter Regression` |
+| App E2E | The packaged `.app` replays fixtures in real time through its real model, timers, panel and dry-run delivery. Its event stream must match the core engine | `scripts/e2e-app.sh` |
 | Accessibility E2E (opt-in) | The app types into a real TextEdit document using its own permission, and checks the clipboard is restored | `scripts/e2e-accessibility.sh` |
 
 `osb-replay` plays any session file through the pipeline. Use it for bug reports and to check a fix:
@@ -182,7 +219,10 @@ OSB has four layers of tests. See [CONTRIBUTING.md](CONTRIBUTING.md#testing) for
 swift run osb-replay ~/Library/Application\ Support/OpenSignBridge/sessions/capture-….json
 ```
 
-## Project layout
+See [CONTRIBUTING.md](CONTRIBUTING.md#testing) for details.
+
+<details>
+<summary><b>Project layout</b></summary>
 
 ```
 Sources/
@@ -192,30 +232,26 @@ Sources/
     Recognizer             SignRecognizer protocol; on-device TemplateRecognizer
     Segmenter              SigningZone, SigningSegmenter, FrameBuffer
     StopGesture            two-hand held stop detector
-    ConfirmationGate       pending message; confirm / auto-send policy
+    ConfirmationGate       pending message, sentences, confirm / auto-send policy
+    LanguagePacks          sign-language packs (ASL)
+    GlossRewriter          on-device glosses → English
     BridgeEngine           frames + inputs → events; no side effects
     Replay                 session format, deterministic runner, transcripts
-    Injection/             KeyChord, Accessibility text insertion, TargetDriver
-  OpenSignBridge/          menu-bar app: camera + Vision, HUD, hotkeys, vocabulary UI
+    Injection/             key events, Accessibility text insertion, targets
+  OpenSignBridge/          the app: camera + Vision, panel, hotkeys, vocabulary UI
   osb-replay/              CLI: replay a session file
 Tests/OSBCoreTests/        unit, regression (Fixtures/), injection, opt-in AX E2E
-scripts/                   build-app.sh, e2e-app.sh
-docs/                      DESIGN-CHANGES.md: how v0.1 differs from the original design doc and why
+training/asl/              notebook and shared feature code for the ASL model
+scripts/                   build-app.sh, e2e-app.sh, e2e-accessibility.sh
+docs/                      DESIGN-CHANGES.md: how v0.1 differs from the original design and why
 ```
 
-## Roadmap
+</details>
 
-- [ ] **Testing with Deaf signers** (top priority)
-- [ ] Verified target presets for popular agent apps
-- [ ] Face and upper-body landmarks for non-manual markers
-- [ ] A cloud recognizer for continuous signing (another `SignRecognizer`, bring your own key, off by default)
-- [ ] Shareable vocabulary packs (labels and prompts only; samples stay personal)
-- [ ] Signed, notarized releases
+## 🤝 Contributing
 
-## Contributing
-
-Contributions are welcome. The most useful right now aren't code: they're Deaf signers trying OSB and telling us where it breaks. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started, and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Contributions are welcome. The most useful right now aren't code: they're **Deaf signers trying OSB** and telling us where it breaks. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started, and the [Code of Conduct](CODE_OF_CONDUCT.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The ASL recognizer, once it ships, is trained on data licensed CC BY 4.0 by its creators (Google, with PopSign at Georgia Tech and the Deaf Professional Arts Network).
