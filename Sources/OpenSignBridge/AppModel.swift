@@ -81,6 +81,7 @@ final class AppModel: ObservableObject {
     private var ticker: Timer?
     private var hud: HUDController?
     private var lastFramePublish: TimeInterval = 0
+    private let framing = FramingCheck()
 
     // Debug-session capture (menu › Capture debug session)
     private var captureFrames: [HandFrame] = []
@@ -236,6 +237,7 @@ final class AppModel: ObservableObject {
             captureFrames.append(frame)
             if captureFrames.count >= Self.captureLimit { toggleSessionCapture() }
         }
+        if framing.update(frame) { post(FramingCheck.advice, .warning) }
         apply(engine.process(frame))
         updatePhase()
     }

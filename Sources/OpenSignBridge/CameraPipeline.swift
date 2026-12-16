@@ -1,5 +1,6 @@
 import AVFoundation
 import OSBCore
+import os
 import Vision
 
 /// Webcam → Apple Vision hand pose → `HandFrame`, all on-device. Frames are never stored or sent
@@ -31,6 +32,8 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }()
 
     private let faceRequest = VNDetectFaceLandmarksRequest()
+    private var loggedSize = false
+    private static let log = Logger(subsystem: "org.opensignbridge.OpenSignBridge", category: "camera")
 
     static var authorization: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .video) }
 
@@ -54,12 +57,14 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private func configure() throws {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
 
         guard let device = AVCaptureDevice.default(for: .video) else { throw CameraError.noCamera }
         let input = try AVCaptureDeviceInput(device: device)
         guard session.canAddInput(input) else { throw CameraError.cannotAdd }
         session.addInput(input)
+        if !Self.preferTallestView(device), session.canSetSessionPreset(.hd1280x720) {
+            session.sessionPreset = .hd1280x720
+        }
 
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
@@ -73,6 +78,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let aspect = CGFloat(CVPixelBufferGetWidth(pixels)) / CGFloat(max(1, CVPixelBufferGetHeight(pixels)))
+        if !loggedSize {
+            loggedSize = true
+            Self.log.notice("camera frames: \(CVPixelBufferGetWidth(pixels), privacy: .public)x\(CVPixelBufferGetHeight(pixels), privacy: .public)")
+        }
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
         let trackFace = tracksFace
         try? handler.perform(trackFace ? [request, faceRequest] : [request])
@@ -96,6 +105,34 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 }
 
 extension CameraPipeline {
+    /// Signs happen from the waist to above the head, so vertical view matters more than width.
+    /// Laptop cameras default to 16:9, which crops the sensor's top and bottom and cuts off hands
+    /// at chest height. Use the camera's 4:3 format instead when it has one (at least 960 wide,
+    /// 30 fps); otherwise keep the 720p preset.
+    @discardableResult
+    static func preferTallestView(_ device: AVCaptureDevice) -> Bool {
+        let candidates = device.formats.filter { f in
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            let aspect = Double(d.width) / Double(max(1, d.height))
+            return abs(aspect - 4.0 / 3.0) < 0.02 && d.width >= 960 && d.width <= 2000
+                && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
+        }
+        guard let best = candidates.max(by: {
+            CMVideoFormatDescriptionGetDimensions($0.formatDescription).width
+                < CMVideoFormatDescriptionGetDimensions($1.formatDescription).width
+        }) else { return false }
+        do {
+            try device.lockForConfiguration()
+            device.activeFormat = best
+            device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
+            device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
+            device.unlockForConfiguration()
+            return true
+        } catch {
+            return false   // keep whatever the preset chooses
+        }
+    }
+
     /// The largest face's nose and eye centres, in OSB coordinates (x in 0...aspect, y up, both in
     /// image heights). Each is the mean of Vision's outline points for that region, which lines up
     /// with the MediaPipe points the model was trained on (see `training/asl/build_notebook.py`).

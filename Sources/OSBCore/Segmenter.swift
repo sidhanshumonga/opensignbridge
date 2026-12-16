@@ -13,8 +13,10 @@ public struct SigningZone: Codable, Sendable, Equatable {
 
     public func contains(_ frame: HandFrame) -> Bool {
         frame.hands.contains { hand in
-            guard let w = hand.wrist else { return false }
-            return w.y >= minY && w.y <= maxY
+            // Vision often finds the fingers but not the wrist (it's unsure of it, or it's at the
+            // frame's edge). Then use the hand's lowest point, which is roughly where the wrist is.
+            guard let y = hand.wrist?.y ?? hand.points.compactMap({ $0?.y }).min() else { return false }
+            return y >= minY && y <= maxY
         }
     }
 }
