@@ -74,14 +74,16 @@ random.seed(SEED); np.random.seed(SEED)
 
 code(r"""
 # coremltools converts the trained model to Apple's format. Needs Internet → On.
+# It is only imported inside a separate process (see "Model"), so a native crash there can't kill training.
+from importlib import metadata
 try:
-    import coremltools as ct
-except ImportError:
+    CT_VERSION = metadata.version('coremltools')
+except metadata.PackageNotFoundError:
     r = subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'coremltools'], capture_output=True, text=True)
     print(r.stdout[-2000:], r.stderr[-2000:])
-    import coremltools as ct
+    CT_VERSION = metadata.version('coremltools')
 import torch, torch.nn as nn, torch.nn.functional as F_
-print('torch', torch.__version__, '| coremltools', ct.__version__, '| GPU:', torch.cuda.is_available() and torch.cuda.get_device_name(0))
+print('torch', torch.__version__, '| coremltools', CT_VERSION, '| GPU:', torch.cuda.is_available() and torch.cuda.get_device_name(0))
 assert torch.cuda.is_available(), 'Turn on a GPU accelerator in Settings.'
 DEV = 'cuda'
 torch.manual_seed(SEED)
@@ -138,7 +140,8 @@ LENS = np.zeros(N, dtype=np.int64)
 for i, c in enumerate(clips):
     RAW[i, :len(c)] = c; LENS[i] = len(c)
 Y = train.y.values.astype(np.int64)
-print('frames per clip: median', int(np.median(LENS)), 'max', LENS.max())
+del clips; import gc; gc.collect()
+print('frames per clip: median', int(np.median(LENS)), 'max', LENS.max(), f'| cache {RAW.nbytes / 1e9:.1f} GB')
 """)
 
 md("## GPU feature pipeline (must equal the reference above)")
@@ -208,6 +211,9 @@ assert worst < 1e-3, 'GPU features differ from the reference; fix before trainin
 
 md("## Model")
 code(r"""
+MODEL_SRC = '''
+import math, torch, torch.nn as nn, torch.nn.functional as F_
+
 class ConvBlock(nn.Module):
     def __init__(self, d, k=5, drop=0.2):
         super().__init__()
@@ -236,10 +242,10 @@ class Attention(nn.Module):
         return x + self.drop(self.mlp(self.norm2(x)))
 
 class SignNet(nn.Module):
-    def __init__(self, n_classes, d=192):
+    def __init__(self, n_classes, t, features, d=192):
         super().__init__()
-        self.inp = nn.Linear(FEATURES, d)
-        self.pos = nn.Parameter(torch.zeros(1, T, d))
+        self.inp = nn.Linear(features, d)
+        self.pos = nn.Parameter(torch.zeros(1, t, d))
         self.blocks = nn.Sequential(ConvBlock(d), ConvBlock(d), ConvBlock(d), Attention(d), ConvBlock(d), Attention(d))
         self.norm = nn.LayerNorm(d)
         self.head = nn.Sequential(nn.Dropout(0.3), nn.Linear(d, n_classes))
@@ -250,23 +256,52 @@ class SignNet(nn.Module):
 class WithSoftmax(nn.Module):                  # what ships: probabilities, for a Core ML classifier
     def __init__(self, m): super().__init__(); self.m = m
     def forward(self, x): return torch.softmax(self.m(x), dim=-1)
+'''
+
+EXPORT_SRC = '''
+import json, sys, torch
+sys.path.insert(0, '/tmp/osb')
+from osb_model import SignNet, WithSoftmax
+import coremltools as ct
+state, labels_path, out, t, features = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+labels = json.load(open(labels_path))
+model = SignNet(len(labels), t, features)
+model.load_state_dict(torch.load(state, map_location='cpu'))
+traced = torch.jit.trace(WithSoftmax(model.eval()), torch.zeros(1, t, features))
+ml = ct.convert(traced, inputs=[ct.TensorType(name='features', shape=(1, t, features))],
+                classifier_config=ct.ClassifierConfig(labels), convert_to='mlprogram',
+                minimum_deployment_target=ct.target.macOS14)
+ml.short_description = 'OpenSignBridge ASL isolated-sign recogniser (250 signs, hand landmarks).'
+ml.input_description['features'] = 'osb_features: 32 frames x 86 hand features'
+ml.save(out)
+print('saved', out)
+'''
+
+os.makedirs('/tmp/osb', exist_ok=True)
+open('/tmp/osb/osb_model.py', 'w').write(MODEL_SRC)
+open('/tmp/osb/export_coreml.py', 'w').write(EXPORT_SRC)
+sys.path.insert(0, '/tmp/osb')
+from osb_model import SignNet, WithSoftmax
+json.dump(labels, open(f'{OUT}/labels.json', 'w'), indent=1)
 
 def export_coreml(model, path):
-    model = model.eval().cpu()
-    example = torch.zeros(1, T, FEATURES)
-    traced = torch.jit.trace(WithSoftmax(model), example)
-    ml = ct.convert(traced, inputs=[ct.TensorType(name='features', shape=(1, T, FEATURES))],
-                    classifier_config=ct.ClassifierConfig(labels), convert_to='mlprogram',
-                    minimum_deployment_target=ct.target.macOS14)
-    ml.short_description = 'OpenSignBridge ASL isolated-sign recogniser (250 signs, hand landmarks).'
-    ml.input_description['features'] = 'osb_features: 32 frames x 86 hand features'
-    ml.save(path)
-    return traced
+    # Runs in its own process: coremltools' native code can crash, and that must not take
+    # the notebook (and hours of training) down with it. Returns True if the .mlpackage exists.
+    state = '/tmp/osb/export_state.pt'
+    torch.save({k: v.detach().cpu() for k, v in model.state_dict().items()}, state)
+    r = subprocess.run([sys.executable, '/tmp/osb/export_coreml.py', state, f'{OUT}/labels.json', path, str(T), str(FEATURES)],
+                       capture_output=True, text=True)
+    ok = r.returncode == 0 and os.path.exists(path)
+    if not ok:
+        print(f'Core ML export failed (exit {r.returncode}). Training is unaffected; the weights can be converted on a Mac.')
+        print(r.stderr[-3000:])
+    return ok
 
-# Fail fast: an untrained model must convert before we spend GPU time.
-_ = export_coreml(SignNet(len(labels)), '/tmp/smoke.mlpackage')
+# Check the export early, but don't stop if it fails: training still produces usable weights.
+SMOKE_OK = export_coreml(SignNet(len(labels), T, FEATURES), '/tmp/smoke.mlpackage')
 shutil.rmtree('/tmp/smoke.mlpackage', ignore_errors=True)
-print('Core ML export works. Parameters:', sum(p.numel() for p in SignNet(len(labels)).parameters()))
+print('Core ML export works.' if SMOKE_OK else 'Continuing without the early export check.',
+      'Parameters:', sum(p.numel() for p in SignNet(len(labels), T, FEATURES).parameters()))
 """)
 
 md("## Train (held-out signers for validation)")
@@ -278,7 +313,8 @@ tr_idx = torch.from_numpy(np.where(~val_mask)[0]).to(DEV)
 va_idx = torch.from_numpy(np.where(val_mask)[0]).to(DEV)
 print(f'train {len(tr_idx)} clips | val {len(va_idx)} clips from signers {list(val_parts)}')
 
-model = SignNet(len(labels)).to(DEV)
+print('starting training', flush=True)
+model = SignNet(len(labels), T, FEATURES).to(DEV)
 opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
 steps = EPOCHS * math.ceil(len(tr_idx) / BATCH)
 sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=LR, total_steps=steps, pct_start=0.1)
@@ -331,15 +367,15 @@ metrics = {
     'val_top1': acc, 'val_top5': acc5, 'epochs': EPOCHS, 'smoke': SMOKE,
     'worst_signs': sorted(per_sign.items(), key=lambda kv: kv[1])[:20],
     'top_confusions': sorted(conf.items(), key=lambda kv: -kv[1])[:20],
-    'history': history, 'torch': torch.__version__, 'coremltools': ct.__version__,
+    'history': history, 'torch': torch.__version__, 'coremltools': CT_VERSION,
 }
 json.dump(metrics, open(f'{OUT}/metrics.json', 'w'), indent=1)
-json.dump(labels, open(f'{OUT}/labels.json', 'w'), indent=1)
 print(json.dumps({k: metrics[k] for k in ['val_top1', 'val_top5', 'val_clips']}, indent=1))
 
+model = model.eval().cpu()
 torch.save(model.state_dict(), f'{OUT}/model_state.pt')
-traced = export_coreml(model, f'{OUT}/OSB-ASL.mlpackage')
-traced.save(f'{OUT}/model_traced.pt')
+torch.jit.trace(WithSoftmax(model), torch.zeros(1, T, FEATURES)).save(f'{OUT}/model_traced.pt')
+EXPORTED = export_coreml(model, f'{OUT}/OSB-ASL.mlpackage')
 
 # Test vectors: raw frames (OSB coordinates, already 32 frames so resampling is the identity),
 # the reference features, and the trained model's prediction. The Swift tests replay these.
@@ -366,8 +402,10 @@ with zipfile.ZipFile(f'{OUT}/osb_asl_model.zip', 'w', zipfile.ZIP_DEFLATED) as z
     for root, _, files in os.walk(f'{OUT}/OSB-ASL.mlpackage'):
         for f in files:
             full = os.path.join(root, f); z.write(full, os.path.relpath(full, OUT))
-    for f in ['labels.json', 'testvectors.json', 'metrics.json']:
+    # model_state.pt always ships, so a failed export here can be redone on a Mac.
+    for f in ['labels.json', 'testvectors.json', 'metrics.json', 'model_state.pt']:
         z.write(f'{OUT}/{f}', f)
+print('Core ML model included.' if EXPORTED else 'No Core ML model: convert model_state.pt on a Mac.')
 print('Done. Download osb_asl_model.zip from the Output tab.',
       f'{os.path.getsize(f"{OUT}/osb_asl_model.zip") / 1e6:.1f} MB')
 """)
