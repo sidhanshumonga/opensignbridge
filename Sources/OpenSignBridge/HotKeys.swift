@@ -17,7 +17,8 @@ final class HotKeyCenter {
     static let stop = HotKey(keyCode: UInt32(kVK_Escape), modifiers: mods, display: "⌃⌥Esc")
     static let confirm = HotKey(keyCode: UInt32(kVK_Return), modifiers: mods, display: "⌃⌥Return")
     static let cancel = HotKey(keyCode: UInt32(kVK_Delete), modifiers: mods, display: "⌃⌥Delete")
-    static let pushToSign = HotKey(keyCode: UInt32(kVK_Space), modifiers: mods, display: "⌃⌥Space")
+    // Not ⌃⌥Space: macOS uses it for "Select next source in Input menu" and swallows it.
+    static let pushToSign = HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: mods, display: "⌃⌥S")
 
     private var handlers: [UInt32: () -> Void] = [:]
     private var refs: [EventHotKeyRef] = []

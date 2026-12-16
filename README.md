@@ -123,7 +123,7 @@ An app that types into other apps, and drives AI agents that act on your compute
 | ⌃⌥Esc | Emergency stop |
 | ⌃⌥Return | Send the pending message |
 | ⌃⌥Delete | Cancel the pending message |
-| ⌃⌥Space | Start or end a sign (push-to-sign mode) |
+| ⌃⌥S | Start or end a sign (push-to-sign mode) |
 
 ### Sign languages and sentences
 
@@ -138,7 +138,7 @@ Set **Each sign → Adds a word** to build sentences:
 ### Segmentation
 
 - **Hands in zone** (default): a sign starts when a hand rises above the signing-zone line and ends after your hands rest for 1 s. A shorter pause mid-sign doesn't split it. Move the line with the slider.
-- **Push-to-sign**: press ⌃⌥Space, sign, then press ⌃⌥Space again. Pick this if your hands move a lot at your desk.
+- **Push-to-sign**: press ⌃⌥S, sign, then press ⌃⌥S again. Pick this if your hands move a lot at your desk.
 
 ### Targets
 

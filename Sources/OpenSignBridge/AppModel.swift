@@ -359,7 +359,7 @@ final class AppModel: ObservableObject {
         guard isActive else { return }
         captureInput(.pushToSign)
         if mode != .explicit {
-            post("Push-to-sign is off. Switch Segmentation to “Push-to-sign” to use ⌃⌥Space.", .info)
+            post("Push-to-sign is off. Switch Segmentation to “Push-to-sign” to use ⌃⌥S.", .info)
             return
         }
         apply(engine.toggleSegment(now: ProcessInfo.processInfo.systemUptime))
@@ -376,7 +376,7 @@ final class AppModel: ObservableObject {
         recordingLabel = label
         updatePhase()
         post(mode == .explicit
-             ? "Recording \(label): press ⌃⌥Space, sign, press ⌃⌥Space again."
+             ? "Recording \(label): press ⌃⌥S, sign, press ⌃⌥S again."
              : "Recording \(label): raise your hands, sign it once, then rest your hands.", .info)
     }
 
