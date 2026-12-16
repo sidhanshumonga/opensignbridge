@@ -208,7 +208,17 @@ public enum DeliveryError: LocalizedError, Equatable {
 
 public enum StopOutcome: Equatable, Sendable {
     case sentKeys(String)
+    case pressedButton(String)
     case skipped(String)
+
+    /// The line the panel shows after an emergency stop.
+    public func message(targetName: String) -> String {
+        switch self {
+        case .sentKeys(let keys): "STOP — sent \(keys) to \(targetName)."
+        case .pressedButton(let title): "STOP — pressed “\(title)” in \(targetName)."
+        case .skipped(let why): "STOP — cleared pending. \(why)."
+        }
+    }
 }
 
 /// Performs delivery and stop for a `TargetConfig`. Every keystroke is gated on what's focused:
@@ -449,7 +459,7 @@ public enum TargetDriver {
         if let title = target.stopButtonTitle, AXIsProcessTrusted(), let app = runningApp(for: target),
            let button = findButton(in: AXUIElementCreateApplication(app.processIdentifier), titled: title),
            AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
-            return .sentKeys("pressed “\(title)”")
+            return .pressedButton(title)
         }
         guard !target.stopKeys.isEmpty else { return .skipped("\(target.name) has no stop keys") }
         guard AXIsProcessTrusted() else { return .skipped("Accessibility not granted") }

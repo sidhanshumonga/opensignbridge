@@ -325,10 +325,7 @@ final class AppModel: ObservableObject {
     }
 
     private func performStop() {
-        switch TargetDriver.stop(target) {
-        case .sentKeys(let keys): post("STOP — sent \(keys) to \(target.name).", .warning)
-        case .skipped(let why): post("STOP — cleared pending. \(why).", .warning)
-        }
+        post(TargetDriver.stop(target).message(targetName: target.name), .warning)
     }
 
     private func updatePhase() {

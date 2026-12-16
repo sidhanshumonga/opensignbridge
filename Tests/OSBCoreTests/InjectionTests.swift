@@ -43,6 +43,15 @@ import Testing
         #expect(TargetDriver.stop(.focusedField) == .skipped("Focused text field has no stop keys"))
     }
 
+    @Test func stopMessagesReadNaturally() {
+        let name = "Skydive (ChatGPT agent)"
+        #expect(StopOutcome.pressedButton("Stop Skydive").message(targetName: name)
+            == "STOP — pressed “Stop Skydive” in Skydive (ChatGPT agent).")
+        #expect(StopOutcome.sentKeys("Esc Esc").message(targetName: name)
+            == "STOP — sent Esc Esc to Skydive (ChatGPT agent).")
+        #expect(StopOutcome.skipped("dry run").message(targetName: name) == "STOP — cleared pending. dry run.")
+    }
+
     @Test func presetsRoundTripThroughJSON() throws {
         let data = try JSONEncoder().encode(TargetConfig.presets)
         #expect(try JSONDecoder().decode([TargetConfig].self, from: data) == TargetConfig.presets)
