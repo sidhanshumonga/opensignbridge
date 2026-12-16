@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://opensignbridge.vercel.app/sitemap.xml
