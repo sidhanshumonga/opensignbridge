@@ -288,10 +288,24 @@ public enum TargetDriver {
         // The app may still be drawing its window right after launch, or the field may be hidden
         // behind a menu command (Skydive's composer).
         var found = findInput(in: root, direct)
+        if found == nil, target.id == TargetConfig.skydive.id {
+            // Skydive can leave its background process alive without an accessible launcher.
+            // Activate before probing the Session menu. Never type a global shortcut.
+            try Task.checkCancellation()
+            NSApp?.yieldActivation(to: app)
+            app.activate()
+            AX.set(root, kAXFrontmostAttribute, kCFBooleanTrue)
+            try await Task.sleep(for: .milliseconds(300))
+            found = findInput(in: root, direct)
+        }
         let findBy = Date().addingTimeInterval(8)
         var revealAttempts = 0
         while found == nil, Date() < findBy {
-            if revealAttempts < 3, try await reveal(root, direct) { revealAttempts += 1 }
+            try Task.checkCancellation()
+            if revealAttempts < 3, try await reveal(root, direct) {
+                revealAttempts += 1
+                try await Task.sleep(for: .milliseconds(450))
+            }
             try await Task.sleep(for: .milliseconds(250))
             found = findInput(in: root, direct)
         }

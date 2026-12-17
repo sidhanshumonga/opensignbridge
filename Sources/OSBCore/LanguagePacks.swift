@@ -28,7 +28,7 @@ public struct SignLanguagePack: Sendable, Identifiable, Equatable {
         id: "ase",
         name: "American Sign Language (ASL)",
         summary: "A starter set of ASL signs for directing a computer. Build sentences by signing several "
-            + "in a row, then CONFIRM. Record each sign yourself (3–5 times); use Look up to check the sign.",
+            + "in a row, then CONFIRM. Try the built-in previews first. Record 3–5 examples for other signs.",
         entries: [
             .init(label: VocabularyEntry.confirmLabel, prompt: ""),
             .init(label: VocabularyEntry.cancelLabel, prompt: ""),

@@ -72,6 +72,7 @@ public final class ASLModel: @unchecked Sendable {
 /// pack word, is likely enough and clearly beats the runner-up. Nothing is sent without CONFIRM.
 public final class ASLModelRecognizer: SignRecognizer {
     public struct Config: Sendable {
+        public var useWebcamMotion = true
         public var minProbability = 0.6
         /// Top probability ÷ runner-up probability.
         public var minMarginRatio = 2.5
@@ -98,6 +99,13 @@ public final class ASLModelRecognizer: SignRecognizer {
 
     public func recognize(_ frames: [HandFrame]) -> Recognition? {
         guard !entries.isEmpty, let ranked = model.classify(frames), let top = ranked.first else { return nil }
+        if config.useWebcamMotion, let cue = MacSignMotion.candidate(frames), let entry = entries[cue] {
+            // Conflicting strong pack predictions need a retry, not an arbitrary winner.
+            let conflict = Self.decide(ranked: ranked, entries: entries, config: config)
+            return Recognition(label: cue, prompt: entry.prompt, distance: 0, threshold: 0,
+                               marginRatio: 1, runnerUp: top.sign,
+                               accepted: conflict?.accepted != true || conflict?.label == cue)
+        }
         return Self.decide(ranked: ranked, entries: entries, config: config)
             ?? Recognition(label: top.sign, prompt: "", distance: Float(1 - top.probability),
                            threshold: Float(1 - config.minProbability), marginRatio: 1,

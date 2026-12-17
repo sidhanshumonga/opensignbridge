@@ -67,7 +67,23 @@ struct MenuView: View {
               Image(systemName: "chevron.right")
             }.padding(6)
           }.buttonStyle(.borderedProminent).tint(.teal)
-          if model.target.dryRun {
+          if model.vocabulary.language == SignLanguagePack.asl.id {
+            section("ASL preview", "hand.raised") {
+              Toggle("Use built-in signs", isOn: $model.useBuiltIns)
+              if model.aslEnabled {
+                if model.mode == .explicit {
+                  Button("Use hands in zone for automatic capture") { model.mode = .presence }
+                }
+                Text(model.modelLabels.isEmpty ? "Loading sign model…" : model.modelLabels.joined(separator: "  ·  "))
+                  .font(.caption).fixedSize(horizontal: false, vertical: true)
+                Text("Keep your wrists in view. Sign once, then lower your hands. Review the preview. ⌃⌥Return sends and ⌃⌥Delete cancels.")
+                  .font(.callout).fixedSize(horizontal: false, vertical: true)
+              }
+            }
+          } else {
+            Button("Add ASL signs without recording") { model.adopt(.asl); model.useBuiltIns = true }
+          }
+          if model.target.dryRun && !model.aslEnabled {
             practice
           }
           section("Signing", "hand.raised") {
@@ -89,8 +105,12 @@ struct MenuView: View {
               }
             }
 
-            Toggle("Auto-send after a countdown", isOn: $model.autoSend)
-            if model.autoSend {
+            if model.aslEnabled {
+              Label("Confirmation required for ASL preview", systemImage: "checkmark.shield")
+            } else {
+              Toggle("Auto-send after a countdown", isOn: $model.autoSend)
+            }
+            if model.autoSend && !model.aslEnabled {
               Stepper(value: $model.autoSendDelay, in: SendPolicy.minimumAutoDelay...10, step: 0.5)
               {
                 Text("Countdown: \(model.autoSendDelay, specifier: "%.1f") s")

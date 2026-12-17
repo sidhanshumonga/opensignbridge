@@ -172,6 +172,10 @@ public enum ReplayRunner {
                            recognizer: SignRecognizer? = nil) -> ReplayResult {
         let engine = makeEngine(for: session)
         if let recognizer { engine.recognizer = recognizer }
+        if let recognizer = recognizer as? ASLModelRecognizer, recognizer.config.useWebcamMotion {
+            engine.segmenter.config.cooldown = 0.5
+            engine.gate.policy = .confirm
+        }
         enum Step { case frame(HandFrame), input(TimedInput) }
         // Inputs sort before frames at the same timestamp (a key press lands before the next frame).
         let steps: [(TimeInterval, Int, Step)] =

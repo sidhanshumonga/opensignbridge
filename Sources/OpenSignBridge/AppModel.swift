@@ -35,6 +35,15 @@ final class AppModel: ObservableObject {
     @Published private(set) var recordingLabel: String?
     @Published private(set) var evaluation: TemplateRecognizer.Evaluation?
     /// Pack signs the pretrained ASL model can recognize without recordings (empty if it's off).
+    @Published var useBuiltIns = UserDefaults.standard.object(forKey: "webcamASL") as? Bool ?? true {
+        didSet {
+            defaults.set(useBuiltIns, forKey: "webcamASL")
+            apply(engine.cancel())
+            rebuildRecognizer()
+            if useBuiltIns && aslModel == nil { loadASLModel() }
+        }
+    }
+    var aslEnabled: Bool { replay == nil && useBuiltIns && vocabulary.language == SignLanguagePack.asl.id }
     @Published private(set) var modelLabels: [String] = []
     private var aslModel: ASLModel?
     @Published private(set) var accessibilityTrusted = AXIsProcessTrusted()
@@ -217,7 +226,7 @@ final class AppModel: ObservableObject {
         refreshPermissions()
         updatePhase()
         hud?.show()
-        if !engine.recognizerIsReady {
+        if !engine.recognizerIsReady && !aslEnabled {
             post("No signs recorded yet. Open Vocabulary to record some.", .warning)
         }
     }
@@ -277,10 +286,10 @@ final class AppModel: ObservableObject {
                 lastRecognition = r
             case .rejected(let r):
                 lastRecognition = r
-                if let r {
-                    post("Not sure what that was (closest: \(r.label), \(Int(r.confidence * 100))%). Nothing queued.", .warning)
+                if r != nil {
+                    post("Uncertain match. Try one sign at a time, then lower your hands.", .warning)
                 } else {
-                    post("No signs recorded yet. Open Vocabulary to record some.", .warning)
+                    post(aslEnabled ? "Keep your wrists in view for the whole sign." : "Open Vocabulary to record a sign.", .warning)
                 }
             case .pending(let p):
                 pending = p
@@ -433,12 +442,17 @@ final class AppModel: ObservableObject {
     // MARK: - Plumbing
 
     private func applyPolicy() {
-        engine.gate.policy = autoSend ? .autoSend(delay: max(autoSendDelay, SendPolicy.minimumAutoDelay)) : .confirm
+        engine.gate.policy = autoSend && !aslEnabled ? .autoSend(delay: max(autoSendDelay, SendPolicy.minimumAutoDelay)) : .confirm
     }
 
     private func rebuildRecognizer() {
         // The pretrained model only applies to an ASL vocabulary; the signer's recordings come first.
-        let pretrained = vocabulary.language == SignLanguagePack.asl.id
+        if replay == nil {
+            if aslEnabled && engine.gate.pending?.deadline != nil { apply(engine.cancel()) }
+            applyPolicy()
+            engine.segmenter.config.cooldown = aslEnabled ? 0.5 : SigningSegmenter.Config().cooldown
+        }
+        let pretrained = aslEnabled
             ? aslModel.map { ASLModelRecognizer(model: $0, vocabulary: vocabulary) } : nil
         engine.recognizer = CombinedRecognizer(personal: TemplateRecognizer(vocabulary: vocabulary), pretrained: pretrained)
         modelLabels = pretrained?.labels ?? []
@@ -449,16 +463,14 @@ final class AppModel: ObservableObject {
     /// The bundled model (`OSB-ASL.mlpackage` in the app's Resources), or one placed in the support
     /// folder for development builds. Replays never load it, so they stay deterministic.
     ///
-    /// Off by default: in live tests on a MacBook webcam it got none of 12 signs right (it was
-    /// trained on phone videos). Turn it on for experiments with
-    /// `defaults write org.opensignbridge.OpenSignBridge experimentalASLModel -bool true`.
+    /// Used only with the ASL pack. All built-in previews require confirmation.
     private func loadASLModel() {
-        guard UserDefaults.standard.bool(forKey: "experimentalASLModel") else { return }
+        guard useBuiltIns else { return }
         let candidates = [
             Bundle.main.url(forResource: "OSB-ASL", withExtension: "mlpackage"),
             OSBPaths.supportDirectory.appendingPathComponent("OSB-ASL.mlpackage"),
         ].compactMap { $0 }.filter { FileManager.default.fileExists(atPath: $0.path) }
-        guard let url = candidates.first else { return }
+        guard let url = candidates.first else { post("ASL model missing. Use the packaged app.", .warning); return }
         Task { @MainActor in
             do {
                 aslModel = try await ASLModel.load(from: url)
@@ -607,5 +619,8 @@ final class AppModel: ObservableObject {
 }
 
 extension BridgeEngine {
-    var recognizerIsReady: Bool { (recognizer as? TemplateRecognizer)?.isReady ?? false }
+    var recognizerIsReady: Bool {
+        if let combo = recognizer as? CombinedRecognizer { return combo.personal.isReady || combo.pretrained != nil }
+        return (recognizer as? TemplateRecognizer)?.isReady ?? false
+    }
 }

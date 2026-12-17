@@ -59,10 +59,10 @@ open build/OpenSignBridge.app
 
 1. Switch OSB **on** in its window (or from the ✋ menu-bar icon). macOS asks for camera access.
 2. Leave **Send to** on **Dry run** while you set up, so nothing gets typed anywhere.
-3. Open **Vocabulary & recording…**. Add the **ASL starter signs** or your own. Pick a sign, press **Record sample**, sign it once, and rest your hands. Do this 3–5 times per sign.
-4. Record **CONFIRM** and **CANCEL** too, so you can send or drop a message without the keyboard.
-5. Press **Check vocabulary** to find signs that are too alike.
-6. Sign something and watch the panel. When you're happy with it, pick a real target and grant Accessibility when asked.
+3. Choose **Add ASL signs without recording** or enable **Use built-in signs** if the ASL pack is already installed. Select **Hands in zone** for automatic capture.
+4. Try one isolated sign. Keep your wrists visible and lower your hands for at least half a second between signs. Check the preview. ⌃⌥Return confirms and ⌃⌥Delete cancels. The countdown is disabled while built-ins are on.
+5. In **Vocabulary & recording**, customize the English text for each label. For example, set OPEN to “Open Calculator.” in single-message mode. Recording examples is optional for the 12 built-ins. Other labels, including the CONFIRM and CANCEL gestures, need your own samples.
+6. When comfortable, choose Skydive and grant Accessibility when asked. Test only with harmless tasks.
 
 <details>
 <summary><b>Signing, permissions and building details</b></summary>
@@ -129,7 +129,7 @@ An app that types into other apps, and drives AI agents that act on your compute
 
 ### Sign languages and sentences
 
-There's no universal sign language, so OSB supports specific ones through **language packs**. The first is **American Sign Language (ASL)**. In the Vocabulary window, choose *Add American Sign Language (ASL) starter signs* to get about 45 common glosses with their English meanings and a *Look up* link for each. For now you still record each sign yourself (3–5 times); a pretrained ASL model is [next](#-roadmap).
+There's no universal sign language, so OSB supports specific ones through **language packs**. The first is **American Sign Language (ASL)**. In the Vocabulary window, choose *Add American Sign Language (ASL) starter signs* to get about 45 common glosses with their English meanings and a *Look up* link for each. The 12 [built-in labels](Models) work in preview mode. For other labels, record 3–5 examples.
 
 Set **Each sign → Adds a word** to build sentences:
 
@@ -194,7 +194,7 @@ ASL comes first: it has the most open data and research behind it.
 - [x] ASL starter vocabulary with dictionary links
 - [x] Sentence mode, with `DELETE-LAST` and `CONFIRM`
 - [x] On-device rewrite of ASL glosses into natural English
-- [ ] **Pretrained ASL recognizer**, so common signs work without recording them first. It's trained on hand and face landmarks from Google's [Isolated Sign Language Recognition](https://www.kaggle.com/competitions/asl-signs) dataset (250 signs, recorded by Deaf signers, CC BY 4.0) and runs on-device with Core ML. *First version trained, switched off in the app:* it gets 54% of all 250 signs right for signers it never saw in the dataset, but in live tests on a MacBook webcam it got none of 12 signs right (the dataset was filmed on phones). Next: use it to help match your own recordings rather than replace them. Details in [`Models`](Models) and [`training/asl`](training/asl).
+- [x] **Experimental ASL previews** for 12 labels with Core ML and webcam motion cues. The original model struggled on MacBook video. We still need independent, labeled webcam evaluation. See [model notes](Models).
 - [ ] ASL fingerspelling, for names and words outside the vocabulary
 - [ ] Face and upper-body landmarks, for the facial grammar and signing space that hands alone miss (started: the ASL model already uses where the hands are relative to the nose and eyes)
 - [ ] Testing with Deaf ASL signers, and adjusting to what they find

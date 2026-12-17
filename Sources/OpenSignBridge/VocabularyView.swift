@@ -89,7 +89,7 @@ struct VocabularyView: View {
                         Text(pack.summary).fixedSize(horizontal: false, vertical: true)
                         if pack.id == SignLanguagePack.asl.id, !model.modelLabels.isEmpty {
                             Text("Built-in, no recording needed: \(model.modelLabels.joined(separator: ", ")). "
-                                 + "It gets these right about half the time for a new signer, so check before you confirm, "
+                                 + "Camera accuracy varies. Check the preview before confirming, "
                                  + "and record any it misses.")
                                 .font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -164,6 +164,10 @@ private struct EntryDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if model.modelLabels.contains(entry.label) {
+                    Label("Built-in preview available. Recording examples is optional.", systemImage: "checkmark.circle")
+                        .foregroundStyle(.teal)
+                }
                 Form {
                     TextField("Label (your gloss)", text: Binding(
                         get: { entry.label },

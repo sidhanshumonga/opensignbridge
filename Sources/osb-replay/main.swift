@@ -16,17 +16,19 @@ func fail(_ message: String, code: Int32 = 2) -> Never {
 
 let args = Array(CommandLine.arguments.dropFirst())
 if args.isEmpty || args.contains("-h") || args.contains("--help") {
-    print("usage: osb-replay <session.json> [--untimed] [--expect <expected.txt>] [--model <OSB-ASL.mlpackage>]")
+    print("usage: osb-replay <session.json> [--untimed] [--expect <expected.txt>] [--model <OSB-ASL.mlpackage> [--webcam]]")
     exit(args.isEmpty ? 2 : 0)
 }
 
 var sessionPath: String?
 var expectPath: String?
 var untimed = false
+var webcam = false
 var modelPath: String?
 var i = 0
 while i < args.count {
     switch args[i] {
+    case "--webcam": webcam = true
     case "--untimed": untimed = true
     case "--model":
         i += 1
@@ -44,7 +46,7 @@ while i < args.count {
 }
 guard let sessionPath else { fail("no session file given") }
 
-let session: ReplaySession
+var session: ReplaySession
 do {
     session = try ReplaySession.load(from: URL(fileURLWithPath: sessionPath))
 } catch {
@@ -72,12 +74,17 @@ final class ModelProbe: SignRecognizer {
 }
 
 var probe: SignRecognizer?
+if webcam && modelPath == nil { fail("--webcam requires --model") }
 if let modelPath {
     do {
         let model = try await ASLModel.load(from: URL(fileURLWithPath: modelPath))
         var vocab = session.vocabulary
         vocab.adopt(.asl)
-        probe = ModelProbe(ASLModelRecognizer(model: model, vocabulary: vocab))
+        var config = ASLModelRecognizer.Config()
+        config.useWebcamMotion = webcam
+        session.settings.policy = .confirm
+        let recognizer = ASLModelRecognizer(model: model, vocabulary: vocab, config: config)
+        if webcam { probe = recognizer } else { probe = ModelProbe(recognizer) }
     } catch {
         fail("couldn't load \(modelPath): \(error.localizedDescription)")
     }
