@@ -71,7 +71,7 @@ for name in "${SCENARIOS[@]}"; do
 
   # An emergency stop must be reported to the user.
   if grep -q '^emergency stop' <<<"$expected"; then
-    grep -q '^note: STOP' "$out" || problems+=("emergency stop not reported")
+    grep -Fqx 'note: Local request cancelled. No stop sent. dry run.' "$out" || problems+=("emergency stop not reported")
   fi
 
   if (( ${#problems[@]} == 0 )); then

@@ -21,7 +21,7 @@ struct OpenSignBridgeApp: App {
     @StateObject private var model = AppModel()
 
     /// Replay and self-test runs are driven by scripts; they shouldn't pop windows.
-    static let isHeadless = ["--replay", "--ax-selftest", "--probe-invoke", "--deliver"].contains { CommandLine.arguments.contains($0) }
+    static let isHeadless = ["--check-skydive-draft", "--replay", "--ax-selftest", "--probe-invoke", "--deliver"].contains { CommandLine.arguments.contains($0) }
 
     var body: some Scene {
         Window("OpenSignBridge", id: "main") {

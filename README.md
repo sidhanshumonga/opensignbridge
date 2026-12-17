@@ -23,14 +23,16 @@ An open-source macOS menu-bar app that turns sign language into text for the app
 
 ## Why
 
-AI agents can now operate a computer for you, but almost all of them are driven by typing or by voice. For many Deaf people, a sign language is their first language. OpenSignBridge lets you sign a request, see exactly what will be sent, confirm it, and stop the agent with a hand gesture at any moment.
+AI agents can now operate a computer for you, but almost all of them are driven by typing or by voice. For many Deaf people, a sign language is their first language. OpenSignBridge lets you sign a request, see exactly what will be sent, confirm it, and request a stop with a hand gesture.
 
 ## See it work
+
+[Replay demo](https://opensignbridge.vercel.app/#how) · [Evaluation and signer pilot protocol](docs/EVALUATION.md)
 
 1. Raise your hands and sign **OPEN**, then **CALCULATOR**.
 2. A floating panel shows the pending message: *"Open calculator."*, rewritten into natural English on your Mac if Apple Intelligence is on.
 3. Sign **CONFIRM** (or press ⌃⌥Return). OSB brings up your agent, types the request and sends it.
-4. Changed your mind mid-task? Raise **both open hands** and hold them still. The agent stops.
+4. Changed your mind mid-task? Raise **both open hands** and hold them still. Check that Skydive stops. If it continues, select Stop directly in Skydive.
 
 ## ✨ Features
 
@@ -39,7 +41,7 @@ AI agents can now operate a computer for you, but almost all of them are driven 
 | 🧠 **Learns your signs** | Record a sign 3–5 times and OSB recognizes it. Any sign language, any dialect, your own way of signing. |
 | 🇺🇸 **ASL language pack** | About 45 starter ASL glosses for directing a computer (OPEN, SEARCH, EMAIL, TOMORROW, WHAT…), each with a dictionary link. |
 | 📝 **Sentences** | Sign several words in a row to build one request. `DELETE-LAST` fixes a mistake; `CONFIRM` sends. |
-| ✍️ **Natural English, on-device** | Apple's on-device model rewrites ASL word order into normal English. You always see and confirm the final text. |
+| ✍️ **Natural English, on-device** | Apple's on-device model rewrites ASL word order into normal English. Leave auto-send off to confirm each preview. |
 | 🤖 **Works with agents** | Built-in target for **Skydive** (ChatGPT's computer-use agent), plus any focused text field. Add your own in a JSON file. |
 | 🛑 **Hands-up emergency stop** | Both open hands held high, or ⌃⌥Esc. Tuned so that ordinary signing doesn't trigger it. |
 | 🔒 **Private by design** | Camera frames never leave your Mac or touch the disk. No network access, no telemetry. |
@@ -88,7 +90,7 @@ flowchart TD
     A[Camera] --> B[Apple Vision hand pose<br/>21 joints × 2 hands per frame]
     B --> S{Stop detector<br/>both open hands held high}
     B --> C[Segmenter<br/>hands rise into the zone → sign starts<br/>hands rest for 1 s → sign ends]
-    S -- stop --> X[Emergency stop<br/>drop pending message, stop the agent]
+    S -- stop --> X[Emergency stop<br/>drop pending message, request a stop]
     C --> D[Recognizer<br/>time-warped match against your samples<br/>rejects weak or ambiguous matches]
     D --> E[Confirmation gate<br/>one pending message, word by word in sentence mode]
     E -. optional .-> R[On-device rewrite<br/>glosses → natural English]
@@ -107,9 +109,9 @@ An app that types into other apps, and drives AI agents that act on your compute
 | | |
 |---|---|
 | **Nothing sends on its own** | A recognized sign becomes a pending message in a floating panel. You send it by signing `CONFIRM`, pressing ⌃⌥Return or clicking Send. Auto-send is opt-in and its countdown can't be shorter than **2 seconds**. |
-| **Emergency stop** | Press ⌃⌥Esc, or raise **both open hands high and hold them still for 0.6 s**. Either one drops the pending message and the sign in progress, then stops the agent (for Skydive, by pressing its own Stop button). |
+| **Emergency stop** | Press ⌃⌥Esc, or raise **both open hands high and hold them still for 0.6 s**. Either one drops the pending message and the sign in progress, cancels an in-flight local delivery and requests a stop from the selected agent. A button press or key event cannot confirm termination or undo completed actions. |
 | **No false stops from normal signing** | A single open palm isn't the stop: the flat/5 handshape appears in many everyday signs (HELLO, FINE, MOTHER…). Regression tests check that one palm, two hands moving in normal signing space, and raised fists never trigger it. |
-| **No blind typing** | OSB checks that the target app is in front and its text box has focus before typing, and checks that the text arrived before pressing Return. Otherwise it types nothing and tells you why. |
+| **No blind typing** | For Skydive, OSB checks the frontmost process, launcher and empty Instructions field. It routes text events to the target process and compares the field with your request before Return. If verification fails after typing, check the draft before retrying. |
 | **What you see is what's sent** | The on-device English rewrite only changes the text shown for confirmation. A rewrite that arrives after you've signed more is thrown away. |
 | **Clipboard** | When OSB has to paste, it saves your clipboard and restores it afterwards. Its own entry is marked transient so clipboard managers skip it. |
 | **Typing hands are ignored** | Signing only counts above an adjustable line in the frame. Hands on the keyboard sit below it. |
@@ -147,7 +149,7 @@ Targets are defined in `~/Library/Application Support/OpenSignBridge/targets.jso
 | Preset | Behaviour |
 |---|---|
 | Dry run | Shows the message in the panel only |
-| **Skydive (ChatGPT agent)** | Opens Skydive if it isn't running, shows its composer, mutes the microphone if it's listening, types the request and presses Return. Stop presses Skydive's own Stop button. Checked against ChatGPT 26.1212 |
+| **Skydive (ChatGPT agent)** | Opens the composer and checks for an empty field and an English “Unmute microphone” or “Speak to Skydive” control before typing. If the mic is listening, tries to mute it first. Missing controls, denied mic permission or different labels can block delivery. Stop tries Skydive’s Stop button first. Tested on ChatGPT 26.1212.42035. |
 | ChatGPT window | Types into ChatGPT's main window when it's in front, then presses Return |
 | Focused text field | Inserts at the caret in the front app |
 | Focused text field + Return | Inserts, then presses Return. Works for most chat-style agent inputs |

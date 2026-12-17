@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenSignBridge: sign language to text for your Mac's AI agents</title>
-<meta name="description" content="Open-source macOS app that turns sign language into text for AI agents like ChatGPT's Skydive. On-device recognition, an ASL language pack, sentence mode and a hands-up emergency stop.">
+<title>OpenSignBridge: Personalized signed commands for Skydive</title>
+<meta name="description" content="Open-source macOS app that turns your recorded signs into text for AI agents like ChatGPT's Skydive. On-device recognition, an ASL language pack, sentence mode and a hands-up emergency stop.">
 <link rel="canonical" href="https://opensignbridge.vercel.app/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#102A43">
@@ -28,7 +28,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "OpenSignBridge",
-  "description": "Open-source macOS app that turns sign language into text for AI agents. On-device recognition, an American Sign Language (ASL) language pack, sentence mode and a hands-up emergency stop.",
+  "description": "Open-source macOS app that turns your recorded signs into text for AI agents. On-device recognition, an American Sign Language (ASL) language pack, sentence mode and a hands-up emergency stop.",
   "applicationCategory": "AccessibilityApplication",
   "operatingSystem": "macOS 26 or later",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -38,10 +38,6 @@
   "keywords": "sign language, ASL, American Sign Language, Deaf, accessibility, AI agents, computer use, macOS, on-device"
 }
 </script>
-
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;700;800&display=swap" rel="stylesheet">
 
 <style>
 :root {
@@ -133,15 +129,6 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--joint); outline
 .english { font-size: 1.35rem; font-weight: 700; min-height: 2rem; margin: 0; }
 .status { margin: .45rem 0 0; font-size: .92rem; color: var(--slate); display: flex; align-items: center; gap: .4rem; min-height: 1.4rem; }
 .status.sent { color: var(--sent); font-weight: 700; }
-.replay {
-  position: absolute; right: 1rem; top: 1rem; font: inherit; font-size: .85rem;
-  background: rgba(255,255,255,.1); color: var(--paper); border: 1px solid rgba(255,255,255,.25);
-  border-radius: 999px; padding: .3rem .8rem; cursor: pointer;
-}
-.replay:hover { background: rgba(255,255,255,.2); }
-.reveal { opacity: 0; transform: translateY(4px); transition: opacity .35s ease, transform .35s ease; }
-.reveal.on { opacity: 1; transform: none; }
-
 /* Sections */
 section { padding-block: 4.5rem; }
 section + section { border-top: 1px solid var(--line); }
@@ -207,6 +194,7 @@ footer p { max-width: var(--measure); margin: 0 0 .6rem; }
   .reveal { transition: none; }
 }
 </style>
+<link rel="stylesheet" href="studio.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -247,28 +235,30 @@ footer p { max-width: var(--measure); margin: 0 0 .6rem; }
   <div class="wrap">
     <div class="hero">
       <div>
-        <h1>Sign to your Mac's AI agents.</h1>
-        <p class="lede">OpenSignBridge turns sign language into text for the apps and AI agents you already use. It runs entirely on your Mac.</p>
+        <p class="eyebrow">Open source · macOS 26+</p>
+        <h1>Talk to Skydive<br><em>with your hands.</em></h1>
+        <p class="lede">Teach your Mac your own signs. OpenSignBridge turns them into a request you can review and send to ChatGPT Skydive without speaking.</p>
         <div class="actions">
-          <a class="btn primary" href="https://github.com/sidhanshumonga/opensignbridge">Get it on GitHub</a>
-          <a class="btn secondary" href="#how">See how it works</a>
+          <a class="btn primary" href="#install">Build for Mac ↓</a>
+          <a class="btn secondary" href="#how">How it works</a>
         </div>
-        <p class="fine">Free and open source (MIT). macOS 26 or later. Early release: Deaf signers' feedback wanted.</p>
+        <p class="fine">Early release · Recognition runs on your Mac.<br>Created by <a href="https://github.com/sidhanshumonga">Sidhanshu Monga</a>.</p>
       </div>
 
-      <div class="demo" aria-label="Example: the signs OPEN and CALCULATOR become the message “Open calculator.”, which is sent to Skydive after the signer confirms.">
+      <div class="demo" role="group" aria-label="Interactive example. No camera or agent connection.">
         <div class="camera">
           <svg class="hand" viewBox="0 0 200 240" aria-hidden="true"><use href="#hand"/></svg>
           <div class="zone" aria-hidden="true"><span>signing zone</span></div>
-          <button class="replay" type="button" hidden>Replay</button>
+          <span class="view-label">Demo · Camera off</span>
         </div>
         <div class="pending" aria-live="polite">
-          <div class="glosses">
-            <span class="gloss reveal" data-step="1">OPEN</span>
-            <span class="gloss reveal" data-step="2">CALCULATOR</span>
+          <div class="glosses"><span class="gloss">OPEN</span><span class="gloss">CALCULATOR</span></div>
+          <p class="english">Open calculator.</p>
+          <p class="status" id="status">Try confirming or cancelling this sample request.</p>
+          <div class="demo-controls" hidden>
+            <button type="button" id="confirm">Confirm</button>
+            <button type="button" id="cancel">Cancel</button>
           </div>
-          <p class="english reveal" data-step="3">Open calculator.</p>
-          <p class="status reveal" data-step="3" id="status">Check it, then sign CONFIRM to send</p>
         </div>
       </div>
     </div>
@@ -281,7 +271,7 @@ footer p { max-width: var(--measure); margin: 0 0 .6rem; }
       <ol class="steps">
         <li>
           <h3>Sign your request</h3>
-          <p>Raise your hands into view and sign. Each sign adds a word, so OPEN, CALCULATOR becomes a sentence.</p>
+          <p>Record each sign a few times in Vocabulary. In sentence mode, sign OPEN and CALCULATOR to combine the two words.</p>
         </li>
         <li>
           <h3>Check the English</h3>
@@ -289,9 +279,15 @@ footer p { max-width: var(--measure); margin: 0 0 .6rem; }
         </li>
         <li>
           <h3>Send it to your agent</h3>
-          <p>Sign CONFIRM. OSB opens the agent, types the message and sends it. Nothing goes until you confirm.</p>
+          <p>Sign CONFIRM. OSB opens the agent, types the message and sends it. Keep auto-send off to review every request.</p>
         </li>
       </ol>
+      <details class="walkthrough">
+        <summary>Watch the 20-second replay</summary>
+        <video controls playsinline preload="none" aria-label="Silent synthetic replay of three commands" src="replay.mp4"></video>
+        <p>In this synthetic example, two gestures build “Open calculator.” CONFIRM produces a send event. In separate trials, CANCEL discards “Scroll up” and two raised hands interrupt a countdown. No agent runs during replay.</p>
+        <a href="https://github.com/sidhanshumonga/opensignbridge/blob/main/docs/EVALUATION.md">Read the test method and limitations</a>
+      </details>
     </div>
   </section>
 
@@ -302,16 +298,16 @@ footer p { max-width: var(--measure); margin: 0 0 .6rem; }
           <g transform="translate(10 0)"><g transform="translate(200 0) scale(-1 1)"><use href="#hand"/></g></g>
           <g transform="translate(230 0)"><use href="#hand"/></g>
         </svg>
-        <p>Both open hands, held high and still for 0.6 seconds, stop the agent.</p>
+        <p>Both open hands, held high and still for 0.6 seconds, request a stop.</p>
       </div>
       <div>
-        <h2>An agent you can always stop</h2>
-        <p class="intro" style="margin-bottom:0">Software that acts on your computer has to fail safe. OpenSignBridge is built around that.</p>
+        <h2>How to request a stop</h2>
+        <p class="intro" style="margin-bottom:0">Check Skydive after requesting a stop. If the task continues, select Stop in Skydive. Actions already taken may remain.</p>
         <ul class="facts">
-          <li><strong>Nothing sends on its own</strong><span>Every message waits for your CONFIRM sign, a shortcut or a click.</span></li>
+          <li><strong>Review by default</strong><span>You can confirm by sign, shortcut or click. Optional auto-send uses a countdown.</span></li>
           <li><strong>Hands-up stop</strong><span>Raise both open hands, or press ⌃⌥Esc. One open palm, which appears in everyday signs like HELLO, never triggers it.</span></li>
-          <li><strong>No blind typing</strong><span>OSB checks the right app and text box are in front, and that your text arrived, before it presses Return.</span></li>
-          <li><strong>Private</strong><span>Camera frames never leave your Mac or touch the disk. No accounts, no tracking.</span></li>
+          <li><strong>No blind typing</strong><span>For Skydive, the app checks the launcher and compares its text with your request before pressing Return.</span></li>
+          <li><strong>Private</strong><span>Recognition runs locally. The app you send text to handles it under its own privacy policy.</span></li>
         </ul>
       </div>
     </div>
@@ -329,7 +325,7 @@ footer p { max-width: var(--measure); margin: 0 0 .6rem; }
           <li><svg width="20" height="20" aria-label="Done"><use href="#tick"/></svg><span><b>Works with Skydive</b>, ChatGPT's computer-use agent, and any text field.</span></li>
         </ul>
         <ul aria-label="Coming next">
-          <li><svg width="20" height="20" aria-label="In progress"><use href="#doing"/></svg><span><b>A pretrained ASL model,</b> so common signs work without recording them first. Trained on 250 signs recorded by Deaf signers, running on-device.</span></li>
+          <li><svg width="20" height="20" aria-label="In progress"><use href="#doing"/></svg><span><b>A pretrained ASL model,</b> so common signs work without recording them first. The experimental model is off by default while we improve webcam accuracy.</span></li>
           <li><svg width="20" height="20" aria-label="Planned"><use href="#todo"/></svg><span><b>Fingerspelling,</b> for names and words outside the vocabulary.</span></li>
           <li><svg width="20" height="20" aria-label="Planned"><use href="#todo"/></svg><span><b>Face and body tracking,</b> for the facial grammar hands alone miss.</span></li>
           <li><svg width="20" height="20" aria-label="Planned"><use href="#todo"/></svg><span><b>Testing with Deaf ASL signers,</b> and changing what they tell us to.</span></li>
@@ -343,7 +339,7 @@ footer p { max-width: var(--measure); margin: 0 0 .6rem; }
     <div class="wrap split install">
       <div>
         <h2>Try it</h2>
-        <p class="intro">There are no prebuilt releases yet. With Xcode 26 or later installed, build it in a minute:</p>
+        <p class="intro">There are no prebuilt releases yet. With Xcode 26 or later installed, build from source. Start in dry run, record your signs, then choose Skydive as the destination.</p>
       </div>
       <pre><code>git clone https://github.com/sidhanshumonga/opensignbridge.git
 cd opensignbridge
@@ -375,33 +371,26 @@ open build/OpenSignBridge.app</code></pre>
 </footer>
 
 <script>
-(() => {
-  const items = [...document.querySelectorAll('.pending .reveal')];
-  const status = document.getElementById('status');
-  const replay = document.querySelector('.replay');
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const finalState = () => {
-    items.forEach(el => el.classList.add('on'));
-    status.classList.add('sent');
-    status.innerHTML = '<svg width="16" height="16" aria-hidden="true"><use href="#tick"/></svg> Sent to Skydive';
-  };
-  if (reduce) { finalState(); return; }
-  let timers = [];
-  const play = () => {
-    timers.forEach(clearTimeout); timers = [];
-    items.forEach(el => el.classList.remove('on'));
-    status.classList.remove('sent');
-    status.textContent = 'Check it, then sign CONFIRM to send';
-    replay.hidden = true;
-    const at = (ms, fn) => timers.push(setTimeout(fn, ms));
-    at(700, () => items.filter(e => e.dataset.step === '1').forEach(e => e.classList.add('on')));
-    at(1500, () => items.filter(e => e.dataset.step === '2').forEach(e => e.classList.add('on')));
-    at(2400, () => items.filter(e => e.dataset.step === '3').forEach(e => e.classList.add('on')));
-    at(4200, () => { finalState(); replay.hidden = false; });
-  };
-  replay.addEventListener('click', play);
-  play();
-})();
+const controls = document.querySelector('.demo-controls');
+const message = document.getElementById('status');
+const confirmButton = document.getElementById('confirm');
+const cancelButton = document.getElementById('cancel');
+const original = message.textContent;
+function preview(state) {
+  const done = state !== 'review';
+  message.textContent = {
+    review: original,
+    sent: 'Demo confirmed. No message was sent to Skydive.',
+    cancelled: 'Demo cancelled. Nothing was sent.'
+  }[state];
+  message.classList.toggle('sent', state === 'sent');
+  confirmButton.textContent = done ? 'Try again' : 'Confirm';
+  cancelButton.hidden = done;
+  confirmButton.focus({preventScroll: true});
+}
+controls.hidden = false;
+confirmButton.onclick = () => preview(cancelButton.hidden ? 'review' : 'sent');
+cancelButton.onclick = () => preview('cancelled');
 </script>
 </body>
 </html>

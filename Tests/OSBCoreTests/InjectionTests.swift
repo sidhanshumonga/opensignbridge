@@ -32,7 +32,7 @@ import Testing
             // Without Accessibility it stops even earlier; both are refusals.
             switch e {
             case .accessibilityNotTrusted, .wrongApp: break
-            case .noTextField, .targetNotRunning, .inputNotFound, .notSubmitted, .typingNotVerified: Issue.record("got past the focus check: \(e)")
+            case .unconfirmed, .existingDraft, .muteUnverified, .noTextField, .targetNotRunning, .inputNotFound, .notSubmitted, .typingNotVerified: Issue.record("got past the focus check: \(e)")
             }
         } catch {
             Issue.record("unexpected error \(error)")
@@ -46,10 +46,10 @@ import Testing
     @Test func stopMessagesReadNaturally() {
         let name = "Skydive (ChatGPT agent)"
         #expect(StopOutcome.pressedButton("Stop Skydive").message(targetName: name)
-            == "STOP — pressed “Stop Skydive” in Skydive (ChatGPT agent).")
+            == "Stop requested via “Stop Skydive” in Skydive (ChatGPT agent).")
         #expect(StopOutcome.sentKeys("Esc Esc").message(targetName: name)
-            == "STOP — sent Esc Esc to Skydive (ChatGPT agent).")
-        #expect(StopOutcome.skipped("dry run").message(targetName: name) == "STOP — cleared pending. dry run.")
+            == "Stop requested via Esc Esc to Skydive (ChatGPT agent).")
+        #expect(StopOutcome.skipped("dry run").message(targetName: name) == "Local request cancelled. No stop sent. dry run.")
     }
 
     @Test func presetsRoundTripThroughJSON() throws {
@@ -104,5 +104,75 @@ import Testing
     @Test func typesIntoTextEditAndRestoresClipboard() async {
         let report = await AccessibilitySelfTest.run()
         #expect(report.passed, "\(report.lines.joined(separator: "\n"))\nTip: scripts/e2e-accessibility.sh runs this inside the app instead.")
+    }
+}
+
+@Suite @MainActor struct HandoffTests {
+    @Test func cancelBeforeStart() async {
+        let session = DeliverySession()
+        var submitted = false
+        let accepted = session.begin(to: .skydive) { submitted = true }
+        #expect(accepted)
+        #expect(session.cancel() == .skydive)
+        await session.waitForCompletion()
+        #expect(!submitted)
+    }
+
+    @Test func cancelWhilePreparing() async {
+        let session = DeliverySession()
+        var submitted = false
+        var started = false
+        let accepted = session.begin(to: .skydive) {
+            started = true
+            do {
+                try await Task.sleep(for: .seconds(5))
+                try Task.checkCancellation()
+                submitted = true
+            } catch {}
+        }
+        #expect(accepted)
+        while !started { await Task.yield() }
+        let overlap = session.begin(to: .focusedField) { submitted = true }
+        #expect(!overlap)
+        #expect(session.cancel() == .skydive)
+        await session.waitForCompletion()
+        #expect(!submitted)
+        let retry = session.begin(to: .dryRunTarget) { submitted = true }
+        #expect(retry)
+        await session.waitForCompletion()
+        #expect(submitted)
+    }
+
+    @Test func muteMustBeObservable() async throws {
+        var muted = false
+        var presses = 0
+        for _ in 0..<2 {
+            try await SkydiveControls.verifyMute(
+                hasButton: { $0 == (muted ? "Unmute microphone" : "Mute microphone") },
+                pressMute: { presses += 1; return true }, wait: { muted = true })
+        }
+        #expect(presses == 1)
+    }
+
+    @Test func unknownOrUnchangedMuteStateFailsClosed() async {
+        for button in ["", "Mute microphone", "both"] {
+            do {
+                try await SkydiveControls.verifyMute(hasButton: { button == "both" || $0 == button },
+                    pressMute: { true }, wait: {})
+                Issue.record("Unverified microphone allowed")
+            } catch { #expect(error as? DeliveryError == .muteUnverified) }
+        }
+    }
+
+    @Test func skydiveTextModeNeverEnablesVoice() async throws {
+        try await SkydiveControls.verifyMute(hasButton: { $0 == "Speak to Skydive" },
+            pressMute: { Issue.record("Unexpected toggle"); return false }, wait: {})
+        #expect(!SkydiveControls.textModeAvailable { ["Speak to Skydive", "Mute microphone"].contains($0) })
+    }
+
+    @Test func protectComposerDraft() {
+        #expect(!SkydiveControls.allowsEscape(skydive: true, focusKnown: true, editing: true))
+        #expect(!SkydiveControls.allowsEscape(skydive: true, focusKnown: false, editing: false))
+        #expect(SkydiveControls.allowsEscape(skydive: true, focusKnown: true, editing: false))
     }
 }

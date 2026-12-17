@@ -85,7 +85,10 @@ struct HUDView: View {
                 Text("STOP").font(.system(size: 11, weight: .heavy)).foregroundStyle(.red)
             }
             HandsBadge(count: model.lastFrame?.hands.count ?? 0)
-            Text(model.target.name).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            Label(model.target.name, systemImage: model.target.dryRun ? "eye" : "arrow.up.right")
+                .font(.system(size: 11, weight: .medium)).lineLimit(1)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color.teal.opacity(0.13), in: Capsule())
         }
     }
 

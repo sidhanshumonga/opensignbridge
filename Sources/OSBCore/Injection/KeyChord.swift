@@ -98,26 +98,26 @@ public enum KeyPoster {
     }
 
     /// Type text as Unicode key events, independent of keyboard layout.
-    public static func type(_ text: String) {
+    public static func type(_ text: String, to pid: pid_t? = nil) {
         let source = CGEventSource(stateID: .hidSystemState)
         for chunk in Array(text.utf16).chunked(16) {
             for down in [true, false] {
                 guard let ev = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
                 ev.flags = []
                 chunk.withUnsafeBufferPointer { ev.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress) }
-                ev.post(tap: .cghidEventTap)
+                if let pid { ev.postToPid(pid) } else { ev.post(tap: .cghidEventTap) }
             }
             usleep(8_000)
         }
     }
 
-    public static func post(_ chord: KeyChord) {
+    public static func post(_ chord: KeyChord, to pid: pid_t? = nil) {
         let source = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             guard let ev = CGEvent(keyboardEventSource: source, virtualKey: chord.keyCode, keyDown: down) else { continue }
             // Set flags explicitly so modifiers still physically held from a hotkey don't leak in.
             ev.flags = chord.flags
-            ev.post(tap: .cghidEventTap)
+            if let pid { ev.postToPid(pid) } else { ev.post(tap: .cghidEventTap) }
         }
     }
 }

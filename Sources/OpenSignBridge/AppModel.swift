@@ -44,6 +44,7 @@ final class AppModel: ObservableObject {
     @Published var vocabulary: Vocabulary {
         didSet {
             guard vocabulary != oldValue else { return }
+            evaluation = nil
             if replay == nil { try? vocabularyStore.save(vocabulary) }
             rebuildRecognizer()
         }
@@ -150,7 +151,16 @@ final class AppModel: ObservableObject {
 
         camera.onFrame = { [weak self] frame in self?.handle(frame) }
         hud = HUDController(model: self)
-        if let i = CommandLine.arguments.firstIndex(of: "--deliver"), i + 3 < CommandLine.arguments.count {
+        if let i = CommandLine.arguments.firstIndex(of: "--check-skydive-draft"), i + 1 < CommandLine.arguments.count {
+            let out = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+            Task { @MainActor in
+                let result: String
+                do { result = try await TargetDriver.checkSkydiveDraft() ? "draft protected" : "check failed" }
+                catch { result = error.localizedDescription }
+                try? result.write(to: out, atomically: true, encoding: .utf8)
+                exit(0)
+            }
+        } else if let i = CommandLine.arguments.firstIndex(of: "--deliver"), i + 3 < CommandLine.arguments.count {
             // Developer check: deliver one message to a target exactly as a confirmed sign would.
             let id = CommandLine.arguments[i + 1], text = CommandLine.arguments[i + 2]
             let out = URL(fileURLWithPath: CommandLine.arguments[i + 3])
@@ -213,6 +223,7 @@ final class AppModel: ObservableObject {
     }
 
     private func deactivate() async {
+        delivery.cancel()
         camera.stop()
         ticker?.invalidate()
         ticker = nil
@@ -322,20 +333,25 @@ final class AppModel: ObservableObject {
              + (builtIn > 0 ? "\(builtIn) work now (marked built-in); record the rest." : "Record each one to use it."), .success)
     }
 
+    private let delivery = DeliverySession()
+
     private func deliver(_ p: PendingUtterance) {
         let target = target
-        Task {
+        let started = delivery.begin(to: target) { [self] in
             do {
                 let how = try await TargetDriver.deliver(p.text, to: target)
+                try Task.checkCancellation()
                 post("Sent “\(p.text)” → \(target.name) (\(how)).", .success)
             } catch {
-                post(error.localizedDescription, .error)
+                if !Task.isCancelled { post(error.localizedDescription, .error) }
             }
             refreshPermissions()
         }
+        if !started { post("Another request is being delivered. This one was skipped.", .warning) }
     }
 
     private func performStop() {
+        let target = delivery.cancel() ?? self.target
         post(TargetDriver.stop(target).message(targetName: target.name), .warning)
     }
 

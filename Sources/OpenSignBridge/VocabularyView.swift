@@ -5,12 +5,13 @@ import SwiftUI
 struct VocabularyView: View {
     @EnvironmentObject var model: AppModel
     @State private var selection: VocabularyEntry.ID?
+    @State private var query = ""
     @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             List(selection: $selection) {
-                ForEach(model.vocabulary.entries) { entry in
+                ForEach(model.vocabulary.entries.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) }) { entry in
                     HStack {
                         Text(entry.label).font(.system(.body, design: .monospaced))
                         if entry.isControl {
@@ -28,10 +29,11 @@ struct VocabularyView: View {
                     .tag(entry.id)
                 }
             }
+            .searchable(text: $query, placement: .sidebar, prompt: "Find a sign")
             .navigationSplitViewColumnWidth(min: 220, ideal: 250)
             .toolbar {
                 ToolbarItem {
-                    Button { selection = model.addEntry() } label: { Label("Add sign", systemImage: "plus") }
+                    Button { query = ""; selection = model.addEntry() } label: { Label("Add sign", systemImage: "plus") }
                 }
                 // Also on the intro page, but the window opens on a sign, so keep it reachable here.
                 ToolbarItem {

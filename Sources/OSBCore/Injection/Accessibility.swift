@@ -73,6 +73,7 @@ public enum TextInserter {
                 return .accessibility
             }
         }
+        guard !Task.isCancelled else { return nil }
         await PasteboardSwap.paste(text)
         return .paste
     }

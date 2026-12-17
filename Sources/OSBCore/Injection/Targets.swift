@@ -184,10 +184,19 @@ public enum DeliveryError: LocalizedError, Equatable {
     case targetNotRunning(String)
     case inputNotFound(String)
     case notSubmitted(String)
+    case existingDraft
+    case unconfirmed
+    case muteUnverified
     case typingNotVerified(String)
 
     public var errorDescription: String? {
         switch self {
+        case .existingDraft:
+            "The composer has a draft or can’t be read. Check it before sending."
+        case .unconfirmed:
+            "Return was sent. Check Skydive before retrying. Submission could not be verified."
+        case .muteUnverified:
+            "Couldn’t verify that Skydive’s microphone is muted. Check the composer. Nothing sent."
         case .accessibilityNotTrusted:
             "Accessibility permission isn't granted, so OSB can't type. Grant it in System Settings › Privacy & Security."
         case .wrongApp(let expected, let found):
@@ -199,7 +208,7 @@ public enum DeliveryError: LocalizedError, Equatable {
         case .typingNotVerified(let name):
             "Typed into \(name), but couldn't confirm the text arrived intact, so Return wasn't pressed. Check it and press Return there."
         case .notSubmitted(let name):
-            "Typed into \(name), but it didn't come to the front, so Return wasn't pressed. Press Return there yourself."
+            "The composer changed before submission. Check the draft in \(name)."
         case .noTextField(let role):
             "The focused element isn't a text field (\(role ?? "none")). Nothing was typed."
         }
@@ -214,9 +223,9 @@ public enum StopOutcome: Equatable, Sendable {
     /// The line the panel shows after an emergency stop.
     public func message(targetName: String) -> String {
         switch self {
-        case .sentKeys(let keys): "STOP — sent \(keys) to \(targetName)."
-        case .pressedButton(let title): "STOP — pressed “\(title)” in \(targetName)."
-        case .skipped(let why): "STOP — cleared pending. \(why)."
+        case .sentKeys(let keys): "Stop requested via \(keys) to \(targetName)."
+        case .pressedButton(let title): "Stop requested via “\(title)” in \(targetName)."
+        case .skipped(let why): "Local request cancelled. No stop sent. \(why)."
         }
     }
 }
@@ -226,6 +235,7 @@ public enum StopOutcome: Equatable, Sendable {
 @MainActor
 public enum TargetDriver {
     public static func deliver(_ text: String, to target: TargetConfig) async throws -> String {
+        try Task.checkCancellation()
         if target.dryRun { return "dry run" }
         guard AXIsProcessTrusted() else { throw DeliveryError.accessibilityNotTrusted }
         if let direct = target.directInput {
@@ -287,7 +297,19 @@ public enum TargetDriver {
         }
         guard let (window, field) = found else { throw DeliveryError.inputNotFound(target.name) }
 
+        try Task.checkCancellation()
         for title in target.pressBeforeTyping ?? [] {
+            if target.id == TargetConfig.skydive.id, title == "Mute microphone" {
+                try await SkydiveControls.verifyMute(
+                    hasButton: { findButton(in: root, titled: $0) != nil },
+                    pressMute: {
+                        guard let button = findButton(in: root, titled: title) else { return false }
+                        return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+                    },
+                    wait: { try await Task.sleep(for: .milliseconds(100)) }
+                )
+                continue
+            }
             if let button = findButton(in: root, titled: title) {
                 AXUIElementPerformAction(button, kAXPressAction as CFString)
                 try await Task.sleep(for: .milliseconds(250))
@@ -316,14 +338,62 @@ public enum TargetDriver {
                   NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", focusedBundleID() ?? "nil")
         }
         guard isFocused(target) else {
-            // Not in front: we can't type, but we can leave the text in the box for the user.
-            AX.set(field, kAXValueAttribute, text as CFString)
-            throw DeliveryError.notSubmitted(target.name)
+            throw DeliveryError.wrongApp(expected: target.name, found: focusedBundleID())
         }
 
         AX.set(field, kAXFocusedAttribute, kCFBooleanTrue)
-        AX.set(field, kAXValueAttribute, "" as CFString)
+        try Task.checkCancellation()
+        // SwiftUI can expose AXFocused on the field before system-wide focus resolves.
+        func composerFocused() -> Bool {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                  AX.pid(field) == app.processIdentifier else { return false }
+            if let focused = AX.focusedElement() { return CFEqual(focused, field) }
+            return AX.copy(field, kAXFocusedAttribute) as? Bool == true
+        }
+        if !composerFocused() && target.id == TargetConfig.skydive.id {
+            AXUIElementPerformAction(field, kAXPressAction as CFString)
+        }
+        for _ in 0..<12 {
+            if composerFocused() { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        if target.id == TargetConfig.skydive.id {
+            // Nonactivating launcher panels can lack a system-wide focused element.
+            // Target only the launcher process and verify the exact field before Return.
+            try Task.checkCancellation()
+            func verifiedLauncher() -> Bool {
+                guard target.id == TargetConfig.skydive.id, app.bundleIdentifier == "com.openai.sky.dive",
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                      AX.pid(field) == app.processIdentifier, AX.role(field) == "AXTextArea",
+                      AX.string(window, kAXTitleAttribute) == "Skydive Launcher",
+                      AX.string(field, kAXDescriptionAttribute) == "Instructions" || AX.string(field, kAXTitleAttribute) == "Instructions",
+                      AX.focusedElement().map({ CFEqual($0, field) }) ?? true,
+                      let current = findInput(in: root, direct), CFEqual(current.field, field)
+                else { return false }
+                return SkydiveControls.textModeAvailable { findButton(in: window, titled: $0) != nil }
+            }
+            guard verifiedLauncher() else { throw DeliveryError.inputNotFound(target.name) }
+            guard AX.string(field, kAXValueAttribute) == "" else { throw DeliveryError.existingDraft }
+            KeyPoster.type(text, to: app.processIdentifier)
+            try await Task.sleep(for: .milliseconds(250))
+            guard AX.string(field, kAXValueAttribute) == text else { throw DeliveryError.typingNotVerified(target.name) }
+            guard target.submitWithReturn else { return "direct field" }
+            try Task.checkCancellation()
+            guard verifiedLauncher(), AX.string(field, kAXValueAttribute) == text else {
+                throw DeliveryError.notSubmitted(target.name)
+            }
+            KeyPoster.post(.returnKey, to: app.processIdentifier)
+            for _ in 0..<15 {
+                try await Task.sleep(for: .milliseconds(100))
+                if AX.string(field, kAXValueAttribute) == "" { return "composer cleared" }
+            }
+            throw DeliveryError.unconfirmed
+        }
+        guard AX.string(field, kAXValueAttribute)?.isEmpty == true else { throw DeliveryError.existingDraft }
         try await Task.sleep(for: .milliseconds(60))
+        try Task.checkCancellation()
+        guard composerFocused(),
+              AX.string(field, kAXValueAttribute)?.isEmpty == true else { throw DeliveryError.existingDraft }
         KeyPoster.type(text)
 
         // Wait for the app to catch up with the typed keys (it can lag when the machine is busy).
@@ -335,12 +405,19 @@ public enum TargetDriver {
         }
         let got = norm(AX.string(field, kAXValueAttribute))
         if got != want {
-            NSLog("OSB: typed text mismatch: want=%@ got=%@", want, got)
-            if got.isEmpty { AX.set(field, kAXValueAttribute, text as CFString) }
+            try Task.checkCancellation()
             throw DeliveryError.typingNotVerified(target.name)
         }
-        guard isFocused(target) else { throw DeliveryError.notSubmitted(target.name) }
+        try Task.checkCancellation()
+        guard composerFocused() else {
+            throw DeliveryError.notSubmitted(target.name)
+        }
         guard target.submitWithReturn else { return "typed" }
+
+        try Task.checkCancellation()
+        guard composerFocused(), norm(AX.string(field, kAXValueAttribute)) == want else {
+            throw DeliveryError.notSubmitted(target.name)
+        }
         KeyPoster.post(.returnKey)
         return "typed + Return"
     }
@@ -453,6 +530,27 @@ public enum TargetDriver {
         return nil
     }
 
+    /// Local integration check. Never submit, and never replace or delete user text.
+    public static func checkSkydiveDraft() async throws -> Bool {
+        var target = TargetConfig.skydive
+        target.submitWithReturn = false
+        guard let app = runningApp(for: target), let direct = target.directInput,
+              let input = findInput(in: AXUIElementCreateApplication(app.processIdentifier), direct)
+        else { throw DeliveryError.inputNotFound(target.name) }
+        let field = input.field
+        guard AX.string(field, kAXValueAttribute) == "" else { throw DeliveryError.existingDraft }
+        let marker = "OSB check " + UUID().uuidString
+        guard AX.set(field, kAXValueAttribute, marker as CFString) == .success else { return false }
+        defer {
+            if AX.string(field, kAXValueAttribute) == marker {
+                AX.set(field, kAXValueAttribute, "" as CFString)
+            }
+        }
+        do { _ = try await deliver("Dry run", to: target) }
+        catch DeliveryError.existingDraft { return AX.string(field, kAXValueAttribute) == marker }
+        return false
+    }
+
     public static func stop(_ target: TargetConfig) -> StopOutcome {
         if target.dryRun { return .skipped("dry run") }
         // A named Stop button is pressed directly: exact, and independent of what's in front.
@@ -466,6 +564,11 @@ public enum TargetDriver {
         // Esc goes to whatever is in front; only send it when that's the target.
         guard isFocused(target) else {
             return .skipped("\(target.name) isn't in front (front: \(focusedBundleID() ?? "unknown")), so no keys were sent")
+        }
+        let focus = AX.focusedElement()
+        guard SkydiveControls.allowsEscape(skydive: target.id == TargetConfig.skydive.id,
+                focusKnown: focus.flatMap(AX.role) != nil, editing: focus.map(AX.isTextInput) ?? false) else {
+            return .skipped("Use Stop in Skydive to protect your draft")
         }
         for (i, key) in target.stopKeys.enumerated() {
             if i > 0 { usleep(30_000) }
@@ -527,7 +630,7 @@ public enum TargetDriver {
                     extra = " pos=\(Int(p.x)),\(Int(p.y)) size=\(Int(z.width))x\(Int(z.height))"
                 }
                 if role == "AXUnknown" || role == "AXGroup" { if let sub = AX.string(el, kAXSubroleAttribute) { extra += " subrole=\(sub)" } }
-                if editable { extra += " focusedSettable=\(AX.isSettable(el, kAXFocusedAttribute)) value=\"\((AX.string(el, kAXValueAttribute) ?? "").prefix(40))\"" }
+                if editable { extra += " focused=\(AX.copy(el, kAXFocusedAttribute) as? Bool == true) empty=\(AX.string(el, kAXValueAttribute)?.isEmpty == true)" }
                 lines.append(String(repeating: "  ", count: depth) + role + (title.isEmpty ? "" : " \"\(title.prefix(60))\"")
                     + (editable ? " [editable]" : "") + (acts.isEmpty ? "" : " actions=\(acts)") + extra)
                 var children: CFTypeRef?

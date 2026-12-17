@@ -1,0 +1,54 @@
+:root {
+  --paper: #f9f9f4; --ink: #102e35; --slate: #445f63; --line: #d7e2dd;
+  --bone: #9dded0; --joint: #ffcc6d; --green: #00695f;
+}
+body { font-family: system-ui, sans-serif; }
+.site-head { padding-block: 1.25rem; }
+.brand, h2, h3 { letter-spacing: -.036em; }
+.site-head nav { align-items:center }
+.site-head .gh { border: 1px solid var(--line); border-radius: 10px; padding: .5rem .9rem; }
+.hero { padding-block: clamp(2rem,6vw,6rem); gap: 4vw; }
+.hero h1 { letter-spacing: -.063em; font-size: clamp(3rem,5.6vw,4.8rem); line-height: 1.03; font-weight: 720; }
+.hero h1 em { font: italic 1.09em/1 Georgia,serif; color: var(--green); letter-spacing: -.06em; }
+.eyebrow, .view-label { font: 600 .76rem/1.4 ui-monospace,monospace; letter-spacing: .09em; text-transform: uppercase; }
+.eyebrow { color:var(--green); margin:0 0 1.35rem; }
+.hero p.lede { font-size:1.16rem; max-width:42ch; }
+.btn { border-radius:12px; font-size:1rem; padding:.8rem 1.15rem; }
+.btn.primary { background:var(--green); border-color:var(--green); color:white; }
+.btn.secondary { border:1px solid #9cb1ac; }
+.btn:hover, .demo button:hover { filter:brightness(.93); }
+.demo { padding: 8px; border-radius:28px; background:var(--ink); box-shadow:0 20px 44px -22px #163e4455; }
+.camera { aspect-ratio:auto; height:clamp(252px,24vw,320px); border-radius:21px;
+  background:radial-gradient(#88cab736 1px,transparent 1.1px) center / 21px 21px, radial-gradient(ellipse at center,#1b5057, #102e35 76%); }
+.camera svg.hand { width:auto; height:100%; top:44%; transform:rotate(9deg); filter:drop-shadow(0 0 9px #86e6d144); }
+.view-label { position:absolute; left:14px; top:13px; color:#b1efe2; font-size:.7rem; }
+.zone { top:86%; border-color:#9dded05c; }
+.pending { position:relative; inset:auto; width:100%; box-shadow:none; }
+.demo-controls { display:flex; gap:.6rem; flex-wrap:wrap; margin-top:.9rem; }
+.demo button { cursor:pointer; font:600 .95rem system-ui; border:1px solid var(--line); background:var(--paper); color:var(--ink); border-radius:9px; padding:.65rem 1rem; }
+.demo button:first-child { background:var(--ink); color:white; border-color:var(--ink); }
+.gloss { background:#dbf1ea; color:#11574d; }
+#how { background:#e8f3ee; }
+.steps li::before { border-radius:13px; background:var(--ink); color:var(--joint); }
+.split > *, .hero > *, .callout > * { min-width:0; }
+#install pre { color:#d5f6eb; background:var(--ink); }
+@media(max-width:900px){
+ .hero { gap:2rem; max-width:630px; margin:auto; }
+ .hero h1 {font-size:clamp(2.6rem,9vw,4.5rem)}
+ .split {gap:2rem}
+}
+@media(max-width:500px){
+ .wrap {width:calc(100% - 2rem)}
+ .brand {font-size:1rem; gap:.4rem}
+ .site-head .gh {font-size:.85rem; padding:.4rem .55rem}
+ .actions .btn {font-size:.93rem; padding:.7rem}
+ .pending {padding:1rem}
+ .demo button {padding:.6rem .72rem}
+ .callout {padding:1.4rem}
+ section {padding-block:3rem}
+}
+.demo-controls[hidden] { display:none; }
+.walkthrough {margin-top:2rem; border-top:1px solid #afc9bf; padding-top:1.4rem}
+.walkthrough summary {cursor:pointer; font-weight:700; color:var(--green)}
+.walkthrough video {display:block; width:min(100%,880px); aspect-ratio:16/9; border-radius:18px; margin-top:1rem; background:var(--ink)}
+.walkthrough p {max-width:64ch}
